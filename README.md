@@ -40,7 +40,7 @@ docs/           方案设计文档
 
 | 文档 | 说明 |
 | --- | --- |
-| [docs/development-plan.md](docs/development-plan.md) | 开发计划:页面规划、设计规范(仙侠风)、里程碑 M1–M4、部署方案 |
+| [开发计划（Issue #2）](https://github.com/canvay/gleanstep-site/issues/2) | 开发计划:页面规划、设计规范(仙侠风)、里程碑 M1–M4、部署方案 |
 | [docs/tech-stack-selection.md](docs/tech-stack-selection.md) | 技术栈选型:2026 静态站生成器对比与 Astro 结论 |
 
 ## 约定
