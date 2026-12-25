@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gleanstep 首页布局占位原型 v3（非最终视觉）</title>
+<style>
+  :root {
+    --bg: #EFECE4;
+    --bg-canvas-mist: rgba(140, 148, 146, 0.08);
+    --ink: #2C3539;
+    --ink-soft: #646E70;
+    --ink-faint: rgba(44, 53, 57, 0.24);
+    --line: rgba(44, 53, 57, 0.14);
+    --placeholder-bg: rgba(255, 253, 248, 0.28);
+    --hud-bg: rgba(245, 242, 234, 0.72);
+    --hud-line: rgba(44, 53, 57, 0.16);
+    --accent: #B83B32;
+    --petal: rgba(196, 98, 90, 0.28);
+    --banner-bg: rgba(44, 53, 57, 0.05);
+    --page-gutter: clamp(48px, 6vw, 96px);
+    --font-display: "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "BiauKai", "Songti SC", "Noto Serif SC", Georgia, serif;
+  }
+
+  body.night {
+    --bg: #101922;
+    --bg-canvas-mist: rgba(120, 148, 174, 0.08);
+    --ink: #DCE4E8;
+    --ink-soft: #96AAB8;
+    --ink-faint: rgba(220, 228, 232, 0.22);
+    --line: rgba(220, 228, 232, 0.16);
+    --placeholder-bg: rgba(22, 34, 46, 0.28);
+    --hud-bg: rgba(22, 32, 41, 0.72);
+    --hud-line: rgba(220, 228, 232, 0.18);
+    --accent: #D9695A;
+    --petal: rgba(217, 105, 90, 0.26);
+    --banner-bg: rgba(220, 228, 232, 0.06);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-display);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 全屏 InkCanvas 静态示意层（无动效） */
+  .ink-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(60% 22% at 22% 72%, var(--bg-canvas-mist), transparent 70%),
+      radial-gradient(55% 24% at 74% 30%, var(--bg-canvas-mist), transparent 72%),
+      radial-gradient(48% 18% at 52% 84%, var(--bg-canvas-mist), transparent 70%);
+  }
+
+  .petal-dot {
+    position: fixed;
+    width: 6px;
+    height: 4px;
+    border-radius: 60% 40% 60% 40%;
+    background: var(--petal);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page {
+    position: relative;
+    z-index: 1;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 顶部原型提示条（仅供评审辨识，非正式页面元素） */
+  .proto-note {
+    padding: 6px 20px;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--ink-soft);
+    background: var(--banner-bg);
+    border-bottom: 1px dashed var(--line);
+    text-align: center;
+  }
+
+  /* 全站通栏顶栏：桌面 56–64px */
+  .topbar {
+    height: 60px;
+    width: 100%;
+    padding: 0 var(--page-gutter);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+  }
+
+  /* 左上角沿用站点 logo 示意 */
+  .brand-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .brand-text {
+    font-size: 15px;
+    letter-spacing: 0.14em;
+    color: var(--ink-soft);
+  }
+
+  .topnav {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    flex-wrap: nowrap;
+  }
+
+  .topnav a.nav-link {
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 15px;
+    letter-spacing: 0.14em;
+    padding: 6px 2px;
+    border-bottom: 1px solid transparent;
+    white-space: nowrap;
+  }
+
+  .topnav a.nav-link:hover,
+  .topnav a.nav-link:focus-visible {
+    border-bottom-color: var(--ink-soft);
+    outline: none;
+  }
+
+  .nav-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding-left: 12px;
+    border-left: 1px solid var(--line);
+  }
+
+  /* GitHub 与 ThemeToggle 图标按钮 */
+  .icon-btn {
+    appearance: none;
+    cursor: pointer;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-soft);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    text-decoration: none;
+    transition: color 0.2s ease, border-color 0.2s ease;
+  }
+
+  .icon-btn:hover {
+    color: var(--ink);
+    border-color: var(--line);
+  }
+
+  .icon-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .icon-btn svg {
+    width: 17px;
+    height: 17px;
+    display: block;
+  }
+
+  /* 昼夜图标显隐 */
+  .icon-sun { display: none; }
+  .icon-moon { display: block; }
+  body.night .icon-sun { display: block; }
+  body.night .icon-moon { display: none; }
+
+  /* 桌面端左右分栏 30% : 70%，无硬边框融画式，已去掉页脚 */
+  .hero {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    padding: 0 var(--page-gutter);
+    min-height: calc(100vh - 60px - 31px);
+  }
+
+  .col-left {
+    width: 30%;
+    min-width: 320px;
+    max-width: 480px;
+    padding: 48px 36px 48px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .col-tag {
+    position: absolute;
+    top: 16px;
+    left: 0;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--ink-soft);
+    opacity: 0.72;
+  }
+
+  /* 传统竖排自右向左：站名「拾阶」在右，tagline「大道三千，拾阶而上」在左 */
+  .vertical-cluster {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: flex-start;
+    gap: 28px;
+  }
+
+  .title-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .site-title {
+    margin: 0;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    font-size: clamp(38px, 4vw, 52px);
+    font-weight: 400;
+    letter-spacing: 0.28em;
+    line-height: 1.15;
+    color: var(--ink);
+  }
+
+  /* 复用 SealLink.astro 视觉位置示意：单字阴刻「阶」，朱砂底米白字 */
+  .seal-link {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .seal-mark {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid var(--accent);
+    background: var(--accent);
+    color: #F6F2EA;
+    border-radius: 2px;
+    font-size: 13px;
+    line-height: 1;
+    letter-spacing: 0;
+  }
+
+  .seal-caption {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: var(--ink-soft);
+    opacity: 0.75;
+    white-space: nowrap;
+  }
+
+  .tagline {
+    margin: 18px 0 0;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    font-size: 16px;
+    letter-spacing: 0.26em;
+    line-height: 1.9;
+    color: var(--ink-soft);
+  }
+
+  /* 右栏 70%，无硬边框融画式 */
+  .col-right {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 0 28px 16px;
+  }
+
+  /* 清晰占位框（虚线仅供原型核对边界，正式版无边框融画） */
+  .diorama-placeholder {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: var(--placeholder-bg);
+    border: 1px dashed var(--ink-faint);
+    padding: 24px;
+  }
+
+  .wireframe {
+    width: 100%;
+    max-width: 700px;
+    height: auto;
+    display: block;
+    color: var(--ink-soft);
+    opacity: 0.85;
+  }
+
+  .placeholder-label {
+    margin-top: 12px;
+    text-align: center;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+  }
+
+  .placeholder-sub {
+    margin-top: 6px;
+    text-align: center;
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    color: var(--ink-soft);
+    max-width: 520px;
+    line-height: 1.6;
+  }
+
+  /* 淡墨 HUD 示意（沿用 diorama 右下角，无「夜·月色」按钮） */
+  .hud-controls {
+    position: absolute;
+    right: 24px;
+    bottom: 24px;
+    display: flex;
+    gap: 10px;
+  }
+
+  .hud-btn {
+    font-family: inherit;
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    color: var(--ink);
+    background: var(--hud-bg);
+    border: 1px solid var(--hud-line);
+    border-radius: 3px;
+    padding: 8px 14px;
+    white-space: nowrap;
+  }
+
+  /* 移动端上下堆叠 */
+  @media (max-width: 767px) {
+    .proto-note {
+      font-size: 11px;
+      padding: 5px 12px;
+    }
+
+    .topbar {
+      height: 50px;
+      padding: 0 14px;
+    }
+
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+    }
+
+    .brand-text {
+      display: none;
+    }
+
+    .topnav {
+      gap: 14px;
+    }
+
+    .topnav a.nav-link {
+      font-size: 13px;
+      letter-spacing: 0.08em;
+    }
+
+    .nav-actions {
+      gap: 4px;
+      padding-left: 8px;
+    }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+    }
+
+    .hero {
+      flex-direction: column;
+      padding: 0;
+      min-height: auto;
+    }
+
+    /* 先紧凑 diorama 占位：约 42vh，min 280px / max 400px */
+    .col-right {
+      order: 1;
+      width: 100%;
+      padding: 12px 14px 8px;
+      flex: none;
+    }
+
+    .diorama-placeholder {
+      height: 42vh;
+      min-height: 280px;
+      max-height: 400px;
+      padding: 14px;
+    }
+
+    .wireframe {
+      max-height: 190px;
+    }
+
+    .placeholder-label {
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .placeholder-sub {
+      font-size: 11px;
+      margin-top: 4px;
+      line-height: 1.45;
+    }
+
+    /* 移动端收敛为右下极简小胶囊（字号 11px） */
+    .hud-controls {
+      right: 10px;
+      bottom: 10px;
+      gap: 6px;
+    }
+
+    .hud-btn {
+      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      letter-spacing: 0.08em;
+    }
+
+    /* 下方站名 / tagline 沿用竖排（垂直留白待 diorama 实景融入后再确认） */
+    .col-left {
+      order: 2;
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+      padding: 28px 20px 36px;
+    }
+
+    .col-tag {
+      display: none;
+    }
+
+    .vertical-cluster {
+      gap: 24px;
+    }
+
+    .site-title {
+      font-size: 36px;
+    }
+
+    .tagline {
+      font-size: 14px;
+      margin-top: 12px;
+    }
+  }
+</style>
+</head>
+<body>
+  <!-- 静态底层 InkCanvas 占位示意（雾气 + 朱砂粉落瓣） -->
+  <div class="ink-layer" aria-hidden="true"></div>
+  <span class="petal-dot" style="top:18%;left:14%;transform:rotate(24deg);" aria-hidden="true"></span>
+  <span class="petal-dot" style="top:42%;left:8%;transform:rotate(-18deg);" aria-hidden="true"></span>
+  <span class="petal-dot" style="top:64%;left:26%;transform:rotate(38deg);" aria-hidden="true"></span>
+  <span class="petal-dot" style="top:24%;left:86%;transform:rotate(-28deg);" aria-hidden="true"></span>
+  <span class="petal-dot" style="top:58%;left:78%;transform:rotate(14deg);" aria-hidden="true"></span>
+  <span class="petal-dot" style="top:76%;left:48%;transform:rotate(-10deg);" aria-hidden="true"></span>
+
+  <div class="page">
+    <div class="proto-note">
+      布局占位原型 v3 · 桌面端两侧留白已放宽（clamp(48px, 6vw, 96px)），仅供确认布局骨架，非最终视觉或实现
+    </div>
+
+    <header class="topbar">
+      <!-- 沿用当前站点 logo 位置示意（静态内联 SVG，无外部资源） -->
+      <a class="brand-logo" href="#" aria-label="Gleanstep 首页">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <rect x="2" y="2" width="20" height="20" rx="2" opacity="0.5" />
+          <path d="M6 17h4v-4h4V9h4" stroke-linecap="square" />
+        </svg>
+        <span class="brand-text">Gleanstep</span>
+      </a>
+
+      <nav class="topnav" aria-label="全站导航">
+        <a class="nav-link" href="#blog">博客</a>
+        <a class="nav-link" href="#tools">工具</a>
+        <a class="nav-link" href="#about">关于</a>
+
+        <div class="nav-actions">
+          <!-- GitHub 移至顶栏导航右端（桌面与移动端均收敛为简洁图标） -->
+          <a class="icon-btn" href="https://github.com/canvay" target="_blank" rel="noreferrer" aria-label="GitHub (canvay)" title="GitHub · canvay">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+            </svg>
+          </a>
+
+          <!-- ThemeToggle 沿用站内现有图标按钮，不加文字 -->
+          <button class="icon-btn" id="themeBtn" type="button" aria-label="切换明暗主题" aria-pressed="false" title="切换明暗主题">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <main class="hero">
+      <section class="col-left" aria-label="站名与核心理念">
+        <span class="col-tag">左栏 30%（min 320 / max 480）· 无硬边框融画</span>
+        <div class="vertical-cluster">
+          <div class="title-block">
+            <h1 class="site-title">拾阶</h1>
+            <a class="seal-link" href="#about" title="复用 SealLink.astro 视觉位置示意">
+              <span class="seal-mark" aria-hidden="true">阶</span>
+              <span class="seal-caption">SealLink 示意</span>
+            </a>
+          </div>
+          <p class="tagline">大道三千，拾阶而上</p>
+        </div>
+      </section>
+
+      <section class="col-right" aria-label="少年登山 diorama 占位">
+        <div class="diorama-placeholder">
+          <span class="col-tag" style="left:16px;top:12px;">右栏 70%（近 1.17:1）· 正式版无虚线框，同底色融画</span>
+
+          <!-- 纯构图比例线框示意：悬浮岛底座 + 主峰 + 盘山长阶 + 山脚起步少年/朱砂葫芦 -->
+          <svg class="wireframe" viewBox="0 0 600 420" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">
+            <!-- 顶层云带示意 -->
+            <ellipse cx="290" cy="78" rx="68" ry="12" stroke-dasharray="4 4" opacity="0.55" />
+            <ellipse cx="362" cy="112" rx="46" ry="9" stroke-dasharray="4 4" opacity="0.5" />
+            <!-- 主峰轮廓示意（约占视窗高度 2/3） -->
+            <path d="M180 278 L235 190 L262 152 L292 78 L322 146 L348 182 L412 278" stroke-width="1.4" />
+            <!-- 伴峰轮廓示意 -->
+            <path d="M132 282 L176 208 L210 250" opacity="0.55" />
+            <path d="M388 268 L428 214 L462 282" opacity="0.55" />
+            <!-- 峰顶石亭示意 -->
+            <path d="M286 102 L298 102 M288 102 L288 94 L292 89 L296 94 L296 102" opacity="0.8" />
+            <!-- 盘山石阶走向示意 -->
+            <path d="M352 294 Q326 254 276 232 T296 168 Q314 142 294 106" stroke-dasharray="3 4" stroke-width="1.6" />
+            <!-- 山脚草地起步少年示意（fade=1 静帧点位） -->
+            <line x1="352" y1="292" x2="352" y2="278" stroke-width="2" />
+            <circle cx="352" cy="274" r="2.6" fill="currentColor" stroke="none" />
+            <!-- 朱砂葫芦微光锚点 -->
+            <circle cx="356" cy="283" r="3" fill="#B83B32" stroke="none" />
+            <text x="366" y="286" font-size="11" fill="currentColor" stroke="none" opacity="0.8">静帧：山脚起步（fade=1）</text>
+            <!-- 12 边形悬浮切面岛底座示意 -->
+            <polygon points="104,288 168,266 300,256 432,266 496,288 456,318 300,332 144,318" opacity="0.6" />
+            <path d="M104 288 L142 332 L300 374 L458 332 L496 288" opacity="0.45" />
+            <!-- 中段云带示意 -->
+            <ellipse cx="206" cy="184" rx="44" ry="8" stroke-dasharray="4 4" opacity="0.45" />
+            <text x="300" y="398" text-anchor="middle" font-size="11" fill="currentColor" stroke="none" opacity="0.6">构图比例线框示意（正交俯视 31.3°），非最终 3D 画面</text>
+          </svg>
+
+          <div class="placeholder-label">少年登山 diorama（透明背景，透出 InkCanvas）</div>
+          <div class="placeholder-sub">
+            正式版挂载 Three.js 正交悬浮岛；背景透明以透出底层 InkCanvas 雾气与朱砂粉落瓣。<br />
+            移动端保持原版 hero.scale = 0.40，允许单指拖拽旋转。
+          </div>
+
+          <div class="hud-controls" aria-label="diorama 淡墨 HUD 示意（已移除夜·月色按钮）">
+            <span class="hud-btn">暂停攀登</span>
+            <span class="hud-btn">按住加速</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const btn = document.getElementById('themeBtn');
+    btn.addEventListener('click', () => {
+      const night = document.body.classList.toggle('night');
+      btn.setAttribute('aria-pressed', String(night));
+    });
+  </script>
+</body>
+</html>
