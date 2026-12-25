@@ -17,7 +17,7 @@
 | --- | --- |
 | `pnpm dev` | 本地开发(`localhost:4321/gleanstep-site/`,含 base 前缀) |
 | `pnpm build` | 构建到 `./dist/` |
-| `pnpm test` | 首页验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;覆盖 Issue #4/#5/#6 的 `dist/` 产物检查,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
+| `pnpm test` | 首页验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;覆盖 Issue #4/#5/#6、左栏字号方案 B / 印章 S2、顶栏靠右、缩放提示与底部小字的 `dist/` 产物检查,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
 | `pnpm preview` | 本地预览构建产物(同样带 base 前缀) |
 
 ## 部署(GitHub Pages)
@@ -52,6 +52,10 @@ design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照
 
 - 性能红线:本轮暂缓、暂不考虑性能红线,仅备查(原口径 1:主文档 JS ≤ 30 KB gzip、仅右侧 3D 视窗一个岛、Lighthouse 移动分 ≥ 95 等,不作为当前验收口径;见 Issue #2 A10)
 - 暗色模式:「夜行山色」,手动切换 + 跟随系统;diorama 昼夜通过 `html.dark` 联动,不设独立昼夜按钮
-- 首页右栏 diorama:透明透出全屏 InkCanvas,无硬边框/圆角/投影;淡墨 HUD 仅保留加速/暂停并落右下角,支持拖拽轻转视角
+- 首页左栏字号(方案 B):站名「拾阶」`clamp(58px, 5.8vw, 84px)`(1440px 实得 84px)、`letter-spacing: 0.12em`、`line-height: 1.06`,tagline `clamp(16px, 1.35vw, 19px)`、`letter-spacing: 0.18em`、`line-height: 1.45`,均保持 Regular 400;站名↔tagline 28px、站名↔印章 24px、tagline 微下沉 `0.35em`;移动端 `<768px` 用 `h1 clamp(48px, 12vw, 58px)`、tagline 16px、栏间距 20px
+- 印章入口(印章 S2):`SealLink.astro` 内纯 CSS + 内联 SVG 实现 48×48px(移动端 44×44px)朱砂实底微残白文方印,常驻微倾斜 `-4°`,1px 反白细内框 + 克制飞白与 `feTurbulence` 纸纹(约 6%–10%);印文四字「拾阶之印」按 2×2 自右向左竖读(右上拾、右下阶、左上之、左下印,16px),亮态朱砂 `#B63B2C` / 米白 `#F6F2EA`,暗态 `#C94D3D` / `#F0E8DC`;无圆角、无 `box-shadow`、无外层硬边框,悬停在倾斜基础上落印 `translateY(1px) scale(0.96)` 并支持 `prefers-reduced-motion`;SVG 设 `aria-hidden="true"`,链接保留 `aria-label`
+- 顶栏:logo 左,「博客 / 工具 / 关于」＋ GitHub / ThemeToggle 收拢靠右,操作区前加极淡分隔线
+- 首页右栏 diorama:透明透出全屏 InkCanvas,无硬边框/圆角/投影;淡墨 HUD 仅保留加速/暂停并落右下角,支持拖拽轻转视角;画布内滚轮/双指缩放 0.7×–1.6×(到达边界后放行页面滚动),HUD 上方常驻淡墨操作提示(桌面「拖拽旋转 · 滚轮缩放」/移动「单指旋转 · 双指缩放」),首次拖拽或滚轮交互后淡出至 0.35(0.45s 过渡,`prefers-reduced-motion` 兼容)
+- 底部小字(底2):左「© 2026 拾阶」/ 右「慢笔记事，不问归期」,11.5px,上方 8% 透明 1px 细线,移动端居中叠两行,不放邮箱(不恢复 `<footer>`)
 - 移动端与减动效:上下堆叠(先 42vh 紧凑 diorama,后竖排站名/tagline 与入口),HUD 收敛为右下 11px 小胶囊,允许单指拖拽旋转;移动端与 `prefers-reduced-motion` 下直接落山脚草地起步、`fade=1` 静帧终态,少年保持 `hero.scale = 0.40`(见 Issue #6)
 - 提交规范:feat / fix / content / style / docs 前缀

@@ -59,6 +59,16 @@ const camera = new THREE.OrthographicCamera(
 camera.position.set(17, 16.2, 17);
 camera.lookAt(0, 1.6, 0);
 
+const MIN_ZOOM = 0.7;
+const MAX_ZOOM = 1.6;
+const hintEl = document.querySelector('[data-diorama-hint]');
+let hintFaded = false;
+const fadeHint = () => {
+  if (hintFaded || !hintEl) return;
+  hintFaded = true;
+  hintEl.classList.add('is-faded');
+};
+
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 1.6, 0);
 controls.enableDamping = true;
@@ -66,13 +76,30 @@ controls.dampingFactor = 0.065;
 controls.enablePan = false;
 controls.minPolarAngle = 0.42;
 controls.maxPolarAngle = 1.36;
-controls.enableZoom = false; // 仅保留轻转视角，不抢占页面纵向滚动
+controls.enableZoom = true; // 画布内滚轮/双指缩放 0.7×–1.6×，边界放行页面滚动
+controls.minZoom = MIN_ZOOM;
+controls.maxZoom = MAX_ZOOM;
 controls.enableRotate = true;
-// 移动端允许单指拖拽旋转 diorama，已知并接受抢占页面纵向滚动风险（B8）
+// 移动端单指拖拽旋转、双指缩放
 controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 renderer.domElement.style.touchAction = 'none';
 controls.rotateSpeed = 0.72;
 controls.update();
+controls.addEventListener('start', fadeHint); // 首次拖拽或双指交互后提示淡出
+
+// 捕获阶段接管滚轮：范围内缩放，到达 0.7×/1.6× 边界后不 preventDefault，放行页面滚动
+wrap.addEventListener('wheel', (e) => {
+  e.stopPropagation();
+  const delta = clamp(e.deltaY, -120, 120);
+  const next = clamp(camera.zoom * Math.exp(-delta * 0.0015), MIN_ZOOM, MAX_ZOOM);
+  if (Math.abs(next - camera.zoom) < 1e-4) return;
+  e.preventDefault();
+  camera.zoom = next;
+  camera.updateProjectionMatrix();
+  controls.update();
+  requestStaticRender();
+  fadeHint();
+}, { capture: true, passive: false });
 
 // 光影
 const hemi = new THREE.HemisphereLight(DAY.hemiSky.clone(), DAY.hemiGround.clone(), DAY.hemiI);

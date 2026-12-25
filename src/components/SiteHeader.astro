@@ -1,8 +1,8 @@
 ---
 /**
  * 全站统一通栏顶栏（B3 / B13 / B17 / B19）：
- * 左：现有站点 logo；中：「博客 / 工具 / 关于」直白栏目名；
- * 右：GitHub 主页 https://github.com/canvay（移动端收敛为图标）+ 图标 ThemeToggle。
+ * 左：现有站点 logo；右：「博客 / 工具 / 关于」直白栏目名 + GitHub 主页
+ * https://github.com/canvay（移动端收敛为图标）+ 图标 ThemeToggle 收拢靠右。
  */
 import ThemeToggle from './ThemeToggle.astro';
 import { BASE } from '../lib/base';
@@ -94,7 +94,7 @@ const navItems = [
   .site-nav {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-end;
     gap: 24px;
   }
 
@@ -127,6 +127,8 @@ const navItems = [
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
+    padding-left: 12px;
+    border-left: 1px solid color-mix(in srgb, var(--color-fg) 10%, transparent);
   }
 
   .github-link {
@@ -182,6 +184,7 @@ const navItems = [
 
     .site-actions {
       gap: 4px;
+      padding-left: 8px;
     }
   }
 </style>

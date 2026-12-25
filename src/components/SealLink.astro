@@ -1,7 +1,8 @@
 ---
 /**
- * 印章入口:朱砂底米白字阴刻方印 + 竖排单字。
- * 首页左栏「拾阶」正下方放单字「阶」朱砂印章(B11 / B16)。
+ * 印章入口（S2 微残白文方印）：朱砂实底阴刻 + 1px 反白细内框 + 克制飞白。
+ * 纯 CSS + 内联 SVG，无外部图片/新依赖，无圆角、无 box-shadow、无外层硬边框。
+ * 首页左栏「拾阶」正下方复用；印文四字「拾阶之印」按传统印章 2×2 自右向左竖读。
  */
 interface Props {
   href: string;
@@ -11,11 +12,59 @@ interface Props {
   ariaLabel?: string;
 }
 const { href, char, label, sub, ariaLabel } = Astro.props;
+const chars = [...char];
+const four = chars.length >= 4;
+const dual = chars.length === 2;
 ---
 
 <a href={href} class="seal-link" aria-label={ariaLabel} data-seal>
   <span class="seal-mark" aria-hidden="true">
-    <span class="vertical-rl seal-char">{char}</span>
+    <svg class="seal-svg" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <defs>
+        <clipPath id="seal-face-clip">
+          <path d="M2 2 L45.7 1.6 L46.3 45.5 L1.7 46.2 Z" />
+        </clipPath>
+        {/* 单一静态滤镜：纸纤维吸墨不全的极轻噪点（纸纹透出约 6%–10%），hover 不重算 */}
+        <filter id="seal-texture" x="0" y="0" width="48" height="48" filterUnits="userSpaceOnUse">
+          <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="2" seed="7" stitchTiles="stitch" result="noise" />
+          <feColorMatrix in="noise" type="saturate" values="0" result="mono" />
+          <feComponentTransfer in="mono">
+            <feFuncA type="linear" slope="0.09" intercept="0.02" />
+          </feComponentTransfer>
+        </filter>
+      </defs>
+      {/* 朱砂实底：极轻微手工切边，去几何矩形生硬感 */}
+      <path class="seal-face" d="M2 2 L45.7 1.6 L46.3 45.5 L1.7 46.2 Z" />
+      <g clip-path="url(#seal-face-clip)">
+        <path class="seal-grain" d="M2 2 L45.7 1.6 L46.3 45.5 L1.7 46.2 Z" filter="url(#seal-texture)" />
+      </g>
+      {/* 内嵌 1px 反白细边栏：四边距外缘 3px，四角带极轻断笔/残缺缺口 */}
+      <path
+        class="seal-inner"
+        d="M7 3 H19 M22 3 H42 V16 M42 19 V32 M42 35 V41 H29 M26 41 H6 V29 M6 26 V13 M6 10 V6.5 H19"
+        fill="none"
+        stroke-width="1"
+      />
+      {/* 边角 3 处微小白点飞白 */}
+      <path class="seal-flywhite" d="M3.2 4.1 h1.4 v1.2 h-1.4 Z M44.1 43 h1.2 v1.3 h-1.2 Z M42.6 5.2 h1.1 v1 h-1.1 Z" />
+      {
+        four ? (
+          <>
+            <text class="seal-char seal-char-four" x="33" y="15" text-anchor="middle" dominant-baseline="central">{chars[0]}</text>
+            <text class="seal-char seal-char-four" x="33" y="33" text-anchor="middle" dominant-baseline="central">{chars[1]}</text>
+            <text class="seal-char seal-char-four" x="15" y="15" text-anchor="middle" dominant-baseline="central">{chars[2]}</text>
+            <text class="seal-char seal-char-four" x="15" y="33" text-anchor="middle" dominant-baseline="central">{chars[3]}</text>
+          </>
+        ) : dual ? (
+          <>
+            <text class="seal-char seal-char-dual" x="33" y="24" text-anchor="middle" dominant-baseline="central">{chars[0]}</text>
+            <text class="seal-char seal-char-dual" x="15" y="24" text-anchor="middle" dominant-baseline="central">{chars[1]}</text>
+          </>
+        ) : (
+          <text class="seal-char seal-char-single" x="24" y="24" text-anchor="middle" dominant-baseline="central">{chars[0]}</text>
+        )
+      }
+    </svg>
   </span>
   {label && <span class="seal-label">{label}</span>}
   {sub && <span class="seal-sub">{sub}</span>}
@@ -32,34 +81,81 @@ const { href, char, label, sub, ariaLabel } = Astro.props;
   }
 
   .seal-mark {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 1.5px solid var(--color-accent);
-    border-radius: 2px;
-    background: var(--color-accent);
+    --seal-hover: color-mix(in srgb, var(--color-seal-bg) 92%, #1a0c09);
+
+    display: block;
+    width: 48px;
+    height: 48px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
     color: var(--color-seal-fg);
-    transition:
-      transform 0.2s ease,
-      box-shadow 0.2s ease;
+    transform: rotate(-4deg); /* 常驻微倾斜，金石手拓的自然感 */
+    transition: transform 180ms ease-out;
+  }
+
+  :global(.dark) .seal-mark {
+    --seal-hover: color-mix(in srgb, var(--color-seal-bg) 94%, #ffffff);
+  }
+
+  .seal-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .seal-face {
+    fill: var(--color-seal-bg);
+    transition: fill 180ms ease-out;
+  }
+
+  .seal-grain {
+    fill: var(--color-seal-fg);
+  }
+
+  .seal-inner {
+    stroke: var(--color-seal-fg);
+  }
+
+  .seal-flywhite {
+    fill: var(--color-seal-fg);
+    opacity: 0.9;
+  }
+
+  .seal-char {
+    fill: var(--color-seal-fg);
+    font-family: var(--font-sans);
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+
+  .seal-char-four {
+    font-size: 16px;
+  }
+
+  .seal-char-dual {
+    font-size: 17px;
+  }
+
+  .seal-char-single {
+    font-size: 29px;
   }
 
   .seal-link:hover .seal-mark,
   .seal-link:focus-visible .seal-mark {
-    transform: rotate(-2deg);
-    box-shadow: 2px 2px 0 0 color-mix(in srgb, var(--color-fg) 28%, transparent);
+    transform: rotate(-4deg) translateY(1px) scale(0.96);
   }
 
+  .seal-link:hover .seal-face,
+  .seal-link:focus-visible .seal-face {
+    fill: var(--seal-hover);
+  }
+
+  /* 无边框虚线焦点态，避免额外硬框 */
   .seal-link:focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px dashed var(--color-seal-bg);
     outline-offset: 4px;
-    border-radius: 2px;
-  }
-
-  .seal-char {
-    font-size: 14px;
-    line-height: 1;
   }
 
   .seal-label {
@@ -70,11 +166,30 @@ const { href, char, label, sub, ariaLabel } = Astro.props;
   }
 
   .seal-link:hover .seal-label {
-    color: var(--color-accent);
+    color: var(--color-seal-bg);
   }
 
   .seal-sub {
     color: var(--color-fg-faint);
     font-size: 11px;
+  }
+
+  @media (max-width: 767px) {
+    .seal-mark {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .seal-mark,
+    .seal-face {
+      transition: none;
+    }
+
+    .seal-link:hover .seal-mark,
+    .seal-link:focus-visible .seal-mark {
+      transform: rotate(-4deg);
+    }
   }
 </style>

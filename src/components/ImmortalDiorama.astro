@@ -7,6 +7,10 @@
 ---
 
 <div class="diorama-canvas" data-diorama-canvas aria-hidden="true"></div>
+<div class="diorama-hint" data-diorama-hint aria-hidden="true">
+  <span class="hint-desktop">拖拽旋转 · 滚轮缩放</span>
+  <span class="hint-mobile">单指旋转 · 双指缩放</span>
+</div>
 <div class="diorama-hud" data-diorama-hud>
   <button class="diorama-hud-btn" id="btnBoost" type="button" aria-label="按住以助力人物加速行进">按住加速</button>
   <button class="diorama-hud-btn" id="btnPause" type="button" aria-label="暂停或继续攀登" aria-pressed="false">暂停攀登</button>
@@ -22,6 +26,34 @@
     display: block;
     width: 100%;
     height: 100%;
+  }
+
+  /* 常驻淡墨无边框操作提示：HUD 按钮正上方右对齐，首次交互后淡出至 0.35 */
+  .diorama-hint {
+    position: absolute;
+    right: 12px;
+    bottom: 48px;
+    color: var(--color-fg-faint);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    line-height: 1.4;
+    text-align: right;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 0.45s ease;
+  }
+
+  .diorama-hint.is-faded {
+    opacity: 0.35;
+  }
+
+  .diorama-hint .hint-mobile {
+    display: none;
+  }
+
+  :global(.dark) .diorama-hint {
+    color: var(--color-night-fg-faint);
   }
 
   .diorama-hud {
@@ -97,6 +129,20 @@
 
   /* 移动端收敛为右下极简小胶囊（字号 11px，B4） */
   @media (max-width: 767px) {
+    .diorama-hint {
+      right: 10px;
+      bottom: 38px;
+      font-size: 10px;
+    }
+
+    .diorama-hint .hint-desktop {
+      display: none;
+    }
+
+    .diorama-hint .hint-mobile {
+      display: inline;
+    }
+
     .diorama-hud {
       right: 10px;
       bottom: 10px;
@@ -112,6 +158,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .diorama-hint,
     .diorama-hud-btn {
       transition: none;
     }

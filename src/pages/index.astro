@@ -15,7 +15,7 @@ import { BASE } from '../lib/base';
       <div class="vertical-cluster" data-vertical-cluster>
         <div class="title-block">
           <h1 class="site-title" data-site-title>拾阶</h1>
-          <SealLink href={`${BASE}about/`} char="阶" ariaLabel="拾阶之印，前往关于页" />
+          <SealLink href={`${BASE}about/`} char="拾阶之印" ariaLabel="拾阶之印，前往关于页" />
         </div>
         <p class="tagline" data-tagline>大道三千，拾阶而上</p>
       </div>
@@ -28,6 +28,12 @@ import { BASE } from '../lib/base';
       </div>
     </section>
   </main>
+
+  <!-- 底部小字(底2,无邮箱；沿用 div 不恢复 footer) -->
+  <div class="home-bottom-note" data-bottom-note aria-label="站点注记">
+    <span class="bottom-note-left">© 2026 拾阶</span>
+    <span class="bottom-note-right">慢笔记事，不问归期</span>
+  </div>
 </BaseLayout>
 
 <style>
@@ -36,7 +42,7 @@ import { BASE } from '../lib/base';
     flex: 1;
     align-items: stretch;
     width: 100%;
-    min-height: calc(100dvh - var(--header-height));
+    min-height: calc(100dvh - var(--header-height) - 50px);
     padding: 0 var(--page-gutter);
   }
 
@@ -53,7 +59,7 @@ import { BASE } from '../lib/base';
     padding: 48px 36px 48px 0;
   }
 
-  /* 传统竖排自右向左:站名「拾阶」在右,tagline 在左(B14) */
+  /* 传统竖排自右向左:站名「拾阶」在右,tagline 在左(B14 / 方案 B) */
   .vertical-cluster {
     display: flex;
     flex-direction: row-reverse;
@@ -65,27 +71,28 @@ import { BASE } from '../lib/base';
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 14px;
+    gap: 24px;
   }
 
   .site-title {
     margin: 0;
     color: var(--color-fg);
-    font-size: clamp(38px, 4vw, 52px);
+    font-size: clamp(58px, 5.8vw, 84px);
     font-weight: 400;
-    letter-spacing: 0.28em;
-    line-height: 1.15;
+    letter-spacing: 0.12em;
+    line-height: 1.06;
     writing-mode: vertical-rl;
     text-orientation: upright;
   }
 
   .tagline {
-    margin: 18px 0 0;
+    /* 与「拾阶」首字顶部齐平或微下沉 0.35em,形成古籍题跋错落呼吸 */
+    margin: 0.35em 0 0;
     color: var(--color-fg-soft);
-    font-size: 16px;
+    font-size: clamp(16px, 1.35vw, 19px);
     font-weight: 400;
-    letter-spacing: 0.26em;
-    line-height: 1.9;
+    letter-spacing: 0.18em;
+    line-height: 1.45;
     writing-mode: vertical-rl;
     text-orientation: upright;
   }
@@ -137,16 +144,40 @@ import { BASE } from '../lib/base';
     }
 
     .vertical-cluster {
-      gap: 24px;
+      gap: 20px;
     }
 
     .site-title {
-      font-size: 36px;
+      font-size: clamp(48px, 12vw, 58px);
     }
 
     .tagline {
-      margin-top: 12px;
-      font-size: 14px;
+      font-size: 16px;
+    }
+  }
+
+  /* 底部小字(底2)：11.5px，上方极淡 1px 细线；移动端居中叠两行 */
+  .home-bottom-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    padding: 14px var(--page-gutter) 18px;
+    border-top: 1px solid color-mix(in srgb, var(--color-fg) 8%, transparent);
+    color: var(--color-fg-faint);
+    font-size: 11.5px;
+    letter-spacing: 0.12em;
+    line-height: 1.5;
+  }
+
+  @media (max-width: 767px) {
+    .home-bottom-note {
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 12px 16px 16px;
+      text-align: center;
     }
   }
 </style>
