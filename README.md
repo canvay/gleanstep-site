@@ -17,7 +17,7 @@
 | --- | --- |
 | `pnpm dev` | 本地开发(`localhost:4321/gleanstep-site/`,含 base 前缀) |
 | `pnpm build` | 构建到 `./dist/` |
-| `pnpm test` | 首页验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;检查 `dist/` 产物,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
+| `pnpm test` | 首页验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;覆盖 Issue #4/#5/#6 的 `dist/` 产物检查,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
 | `pnpm preview` | 本地预览构建产物(同样带 base 前缀) |
 
 ## 部署(GitHub Pages)
@@ -52,5 +52,6 @@ design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照
 
 - 性能红线:本轮暂缓、暂不考虑性能红线,仅备查(原口径 1:主文档 JS ≤ 30 KB gzip、仅右侧 3D 视窗一个岛、Lighthouse 移动分 ≥ 95 等,不作为当前验收口径;见 Issue #2 A10)
 - 暗色模式:「夜行山色」,手动切换 + 跟随系统;diorama 昼夜通过 `html.dark` 联动,不设独立昼夜按钮
-- 首页右栏 diorama:透明透出全屏 InkCanvas,无硬边框/圆角/投影;淡墨 HUD 仅保留加速/暂停并落右下角,支持拖拽轻转视角(移动端堆叠与减动效静帧见 Issue #6)
+- 首页右栏 diorama:透明透出全屏 InkCanvas,无硬边框/圆角/投影;淡墨 HUD 仅保留加速/暂停并落右下角,支持拖拽轻转视角
+- 移动端与减动效:上下堆叠(先 42vh 紧凑 diorama,后竖排站名/tagline 与入口),HUD 收敛为右下 11px 小胶囊,允许单指拖拽旋转;移动端与 `prefers-reduced-motion` 下直接落山脚草地起步、`fade=1` 静帧终态,少年保持 `hero.scale = 0.40`(见 Issue #6)
 - 提交规范:feat / fix / content / style / docs 前缀

@@ -95,6 +95,22 @@
     border-color: var(--color-night-qing);
   }
 
+  /* 移动端收敛为右下极简小胶囊（字号 11px，B4） */
+  @media (max-width: 767px) {
+    .diorama-hud {
+      right: 10px;
+      bottom: 10px;
+      gap: 6px;
+    }
+
+    .diorama-hud-btn {
+      padding: 5px 9px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      border-radius: 999px;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .diorama-hud-btn {
       transition: none;

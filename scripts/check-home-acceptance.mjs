@@ -273,6 +273,58 @@ check('diorama 透明透出 InkCanvas，雾色对齐全站底色且昼夜跟随 
   }
 });
 
+// ---------- issue #6：移动端堆叠、11px 胶囊 HUD、静帧与单指拖拽 ----------
+const mobileCss = [...cssAll.matchAll(/@media\s*\((?:max-width:\s*767px|width\s*<=\s*767px)\)\s*\{/g)]
+  .map((m) => {
+    let depth = 1, i = m.index + m[0].length;
+    for (; i < cssAll.length && depth > 0; i++) {
+      if (cssAll[i] === '{') depth++;
+      else if (cssAll[i] === '}') depth--;
+    }
+    return cssAll.slice(m.index + m[0].length, i - 1);
+  })
+  .join('\n');
+
+check('移动端画窗约 40%–45% 屏高（42vh）且站名/tagline 竖排', () => {
+  const stageRule = mobileCss.match(/\.diorama-stage\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/height:\s*clamp\(\s*280px\s*,\s*42vh\s*,\s*400px\s*\)/.test(stageRule)) {
+    throw new Error('移动端画窗高度应为 clamp(280px, 42vh, 400px)');
+  }
+  if (!/order:\s*1/.test(mobileCss) || !/order:\s*2/.test(mobileCss)) {
+    throw new Error('移动端缺少先画窗后站名的 order 规则');
+  }
+  if (!/writing-mode:\s*vertical-rl/.test(cssAll)) throw new Error('站名/tagline 未保持竖排');
+});
+
+check('移动端 HUD 收敛为右下 11px 极简小胶囊', () => {
+  const hudRule = mobileCss.match(/\.diorama-hud\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  const btnRule = mobileCss.match(/\.diorama-hud-btn\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/right:\s*10px/.test(hudRule) || !/bottom:\s*10px/.test(hudRule)) {
+    throw new Error('移动端 HUD 未收敛至右下角');
+  }
+  if (!/font-size:\s*11px/.test(btnRule)) throw new Error('移动端 HUD 字号不是 11px');
+  if (!/border-radius:\s*999px/.test(btnRule)) throw new Error('移动端 HUD 应为胶囊圆角');
+});
+
+check('静帧与减动效取山脚草地起步 fade=1 终态，少年保持 hero.scale = 0.40', () => {
+  if (!/const FADE_IN_TIME = 0\.85/.test(dioramaSrc) || !/const STATIC_TIME = FADE_IN_TIME/.test(dioramaSrc)) {
+    throw new Error('缺少 fade=1 静帧时刻常量');
+  }
+  if (!/hero\.scale\.setScalar\(0\.40\)/.test(dioramaSrc)) throw new Error('少年比例不是 hero.scale = 0.40');
+  if (!/matchMedia\('\(prefers-reduced-motion: reduce\)'\)/.test(dioramaSrc)
+      || !/matchMedia\('\(max-width: 767px\)'\)/.test(dioramaSrc)) {
+    throw new Error('静帧未同时覆盖 prefers-reduced-motion 与移动端');
+  }
+  if (!/still \? 1 :/.test(dioramaSrc)) throw new Error('静帧未去掉半透明入场过渡');
+});
+
+check('移动端允许单指拖拽旋转 diorama', () => {
+  if (!/ONE:\s*THREE\.TOUCH\.ROTATE/.test(dioramaSrc)
+      || !/touchAction\s*=\s*'none'/.test(dioramaSrc)) {
+    throw new Error('未启用单指拖拽旋转 diorama');
+  }
+});
+
 // ---------- 亮暗底色令牌 ----------
 check('暗色「夜行山色」底色统一为 #101922，亮暗令牌齐全', () => {
   if (!/--color-night-bg:\s*#101922/i.test(css)) throw new Error('缺少 --color-night-bg: #101922');
