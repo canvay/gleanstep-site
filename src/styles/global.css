@@ -23,7 +23,10 @@
   --color-fg-soft: #55534e;
   --color-fg-faint: #8a877f;
   --color-accent: #b03a2e; /* 朱砂红 */
-  --color-seal-fg: #f6f2ea; /* 印章米白字(阴刻) */
+  --color-seal-fg: #f6f2ea; /* 印章米白字(阴刻,亮态) */
+  --color-seal-bg: #b63b2c; /* 印章 S2 亮态朱砂实底 */
+  --color-seal-bg-dark: #c94d3d; /* 印章 S2 暗态朱砂实底 */
+  --color-seal-fg-dark: #f0e8dc; /* 印章 S2 暗态柔和暖白印文 */
   --color-qing: #3d5a6c; /* 黛青 */
   --color-ochre: #a8845c; /* 赭石(远山淡彩) */
   --color-gold: #c9a227; /* 与 logo 同色 */
@@ -47,6 +50,8 @@
   --color-fg-soft: var(--color-night-fg-soft);
   --color-fg-faint: var(--color-night-fg-faint);
   --color-accent: var(--color-night-accent);
+  --color-seal-bg: var(--color-seal-bg-dark);
+  --color-seal-fg: var(--color-seal-fg-dark);
   --color-qing: var(--color-night-qing);
   --color-ochre: #8f7854;
   --color-gold: var(--color-night-gold);

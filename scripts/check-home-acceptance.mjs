@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Issue #4 + #5 验收检查：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
+ * 首页验收检查（Issue #4/#5/#6 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
  * 用法：pnpm build && pnpm test
  */
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -67,6 +67,28 @@ const attr = (tag, name) => {
   return m?.[1] ?? '';
 };
 const stripTags = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+const ruleBodies = (selector, source = cssAll) =>
+  [...source.matchAll(new RegExp(`${selector}\\[[^\\]]*\\]\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]);
+const mobileCss = [...cssAll.matchAll(/@media\s*\((?:max-width:\s*767px|width\s*<=\s*767px)\)\s*\{/g)]
+  .map((m) => {
+    let depth = 1, i = m.index + m[0].length;
+    for (; i < cssAll.length && depth > 0; i++) {
+      if (cssAll[i] === '{') depth++;
+      else if (cssAll[i] === '}') depth--;
+    }
+    return cssAll.slice(m.index + m[0].length, i - 1);
+  })
+  .join('\n');
+const reducedMotionCss = [...cssAll.matchAll(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{/g)]
+  .map((m) => {
+    let depth = 1, i = m.index + m[0].length;
+    for (; i < cssAll.length && depth > 0; i++) {
+      if (cssAll[i] === '{') depth++;
+      else if (cssAll[i] === '}') depth--;
+    }
+    return cssAll.slice(m.index + m[0].length, i - 1);
+  })
+  .join('\n');
 
 console.log(`检查 ${htmlFiles.length} 个 HTML、${cssFiles.length} 个 CSS、${jsFiles.length} 个 JS、${fontFiles.length} 个 woff2`);
 
@@ -197,19 +219,94 @@ check('左栏竖排：站名在右、tagline 在左，仅主句', () => {
   }
 });
 
-check('站名正下方复用 SealLink 放阴刻「阶」朱砂印章', () => {
+check('站名正下方复用 SealLink 放阴刻「拾阶之印」朱砂印章', () => {
   const seal = home.match(/<a\b[^>]*data-seal[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
   if (!seal) throw new Error('首页未复用 SealLink（缺 data-seal）');
-  if (!seal.includes('>阶<')) throw new Error('印章文字不是「阶」');
+  for (const ch of '拾阶之印') {
+    if (!seal.includes(`>${ch}<`)) throw new Error(`印章缺少四字印文「${ch}」`);
+  }
+  const fourChars = [...seal.matchAll(/<text\b[^>]*class="seal-char seal-char-four"[^>]*>([^<]+)<\/text>/g)].map((m) => m[1]);
+  if (fourChars.join('') !== '拾阶之印') throw new Error(`2×2 印文顺序不符（自右向左竖读）：${fourChars.join('')}`);
+  if (!/aria-label="[^"]+"/.test(seal)) throw new Error('印章链接缺少 aria-label');
+  if (!/<svg\b[^>]*aria-hidden="true"/.test(seal)) throw new Error('印章 SVG 缺少 aria-hidden="true"');
   if (!/href="[^"]*\/about\/"/.test(seal)) throw new Error('印章链接应指向关于页');
   const titleBlock = home.match(/class="title-block"[^>]*>[\s\S]*?<\/div>\s*<\/div>/)?.[0] ?? home.slice(home.indexOf('data-site-title'), home.indexOf('data-seal') + 50);
   if (!titleBlock.includes('data-site-title') || titleBlock.indexOf('data-site-title') > titleBlock.indexOf('data-seal')) {
     throw new Error('印章应位于站名之后（正下方）');
   }
-  const markRule = cssAll.match(/\.seal-mark\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
-  if (!/background:\s*var\(--color-accent\)/.test(markRule)) throw new Error('印章底应为朱砂色');
-  if (!/color:\s*var\(--color-seal-fg\)/.test(markRule)) throw new Error('印章字应为米白色');
-  if (!/--color-seal-fg:\s*#f6f2ea/i.test(cssAll)) throw new Error('缺少米白印章字令牌 #f6f2ea');
+  const faceRule = ruleBodies('.seal-face').join(' ');
+  if (!/fill:\s*var\(--color-seal-bg\)/.test(faceRule)) throw new Error('印章底应为朱砂实底令牌 --color-seal-bg');
+  const charRule = ruleBodies('.seal-char').join(' ');
+  if (!/fill:\s*var\(--color-seal-fg\)/.test(charRule)) throw new Error('印章字应为米白色令牌 --color-seal-fg');
+  const innerRule = ruleBodies('.seal-inner').join(' ');
+  if (!/stroke:\s*var\(--color-seal-fg\)/.test(innerRule)) throw new Error('细内框应为反白令牌 --color-seal-fg');
+  for (const [token, value] of [
+    ['--color-seal-bg', '#b63b2c'],
+    ['--color-seal-bg-dark', '#c94d3d'],
+    ['--color-seal-fg', '#f6f2ea'],
+    ['--color-seal-fg-dark', '#f0e8dc'],
+  ]) {
+    if (!new RegExp(`${token}:\\s*${value}`, 'i').test(css)) throw new Error(`缺少印章令牌 ${token}: ${value}`);
+  }
+  if (!/\.dark[^{}]*\{[^}]*--color-seal-bg:\s*var\(--color-seal-bg-dark\)/.test(css)) {
+    throw new Error('暗色未覆盖 --color-seal-bg');
+  }
+  if (!/\.dark[^{}]*\{[^}]*--color-seal-fg:\s*var\(--color-seal-fg-dark\)/.test(css)) {
+    throw new Error('暗色未覆盖 --color-seal-fg');
+  }
+});
+
+check('左栏字号方案 B：站名与 tagline 主次拉开（桌面/移动端）', () => {
+  const title = ruleBodies('.site-title', cssAll).join(' ');
+  const tagline = ruleBodies('.tagline', cssAll).join(' ');
+  const cluster = ruleBodies('.vertical-cluster', cssAll).join(' ');
+  const titleBlock = ruleBodies('.title-block', cssAll).join(' ');
+  for (const [name, body, expected] of [
+    ['h1 font-size', title, /font-size:\s*clamp\(\s*58px\s*,\s*5\.8vw\s*,\s*84px\s*\)/],
+    ['h1 letter-spacing', title, /letter-spacing:\s*0?\.12em/],
+    ['h1 line-height', title, /line-height:\s*1\.06/],
+    ['h1 font-weight', title, /font-weight:\s*400/],
+    ['tagline font-size', tagline, /font-size:\s*clamp\(\s*16px\s*,\s*1\.35vw\s*,\s*19px\s*\)/],
+    ['tagline letter-spacing', tagline, /letter-spacing:\s*0?\.18em/],
+    ['tagline line-height', tagline, /line-height:\s*1\.45/],
+    ['tagline font-weight', tagline, /font-weight:\s*400/],
+    ['tagline 微下沉 0.35em', tagline, /margin:\s*0?\.35em\s+0\s+0/],
+    ['站名↔tagline 28px', cluster, /gap:\s*28px/],
+    ['站名↔印章 24px', titleBlock, /gap:\s*24px/],
+  ]) {
+    if (!expected.test(body)) throw new Error(`${name} 不符`);
+  }
+  const mobileTitle = ruleBodies('.site-title', mobileCss).join(' ');
+  const mobileTagline = ruleBodies('.tagline', mobileCss).join(' ');
+  const mobileCluster = ruleBodies('.vertical-cluster', mobileCss).join(' ');
+  if (!/font-size:\s*clamp\(\s*48px\s*,\s*12vw\s*,\s*58px\s*\)/.test(mobileTitle)) {
+    throw new Error('移动端 h1 应为 clamp(48px, 12vw, 58px)');
+  }
+  if (!/font-size:\s*16px/.test(mobileTagline)) throw new Error('移动端 tagline 应为 16px');
+  if (!/gap:\s*20px/.test(mobileCluster)) throw new Error('移动端栏间距应为 20px');
+});
+
+check('印章 S2：48×48px / 44×44px 微残白文方印（内联 SVG 与交互）', () => {
+  const seal = home.match(/<a\b[^>]*data-seal[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
+  const mark = ruleBodies('.seal-mark').join(' ');
+  if (!/width:\s*48px/.test(mark) || !/height:\s*48px/.test(mark)) throw new Error('桌面印章应为 48×48px');
+  if (/border-radius:\s*[1-9]|box-shadow:\s*(?!none)/.test(mark)) throw new Error('印章不得有圆角或投影');
+  if (!/transform:\s*rotate\(-[345]deg\)/.test(mark)) throw new Error('印章常驻微倾斜应为 -3°～-5°');
+  const mobileMark = ruleBodies('.seal-mark', mobileCss).join(' ');
+  if (!/width:\s*44px/.test(mobileMark) || !/height:\s*44px/.test(mobileMark)) {
+    throw new Error('移动端印章应为 44×44px（触控热区达标）');
+  }
+  if (!/<feTurbulence\b/.test(seal) || !/<filter\b/.test(seal)) throw new Error('缺少 feTurbulence 纸纹滤镜');
+  if (!/class="seal-inner"[^>]*stroke-width="1"/.test(seal)) throw new Error('缺少 1px 反白细内框');
+  if (!/class="seal-flywhite"/.test(seal)) throw new Error('缺少飞白点');
+  const hover = cssAll.match(/\.seal-link\[[^\]]*\]:hover\s+\.seal-mark\[[^\]]*\][^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/transform:\s*rotate\(-[345]deg\)\s*translateY\(1px\)\s*scale\(0?\.96\)/.test(hover)) {
+    throw new Error('悬停应在常驻倾斜基础上做 translateY(1px) scale(0.96) 落印反馈');
+  }
+  if (!/\.seal-mark[^{]*\{[^}]*transition:\s*none/.test(reducedMotionCss)
+      || !/\.seal-link[^{]*\{[^}]*transform:\s*rotate\(-[345]deg\)/.test(reducedMotionCss)) {
+    throw new Error('减动效未关闭印章位移/过渡');
+  }
 });
 
 // ---------- issue #5：右栏 diorama 集成、透明融画与淡墨 HUD ----------
@@ -263,8 +360,13 @@ check('diorama 透明透出 InkCanvas，雾色对齐全站底色且昼夜跟随 
   if (!/classList\.contains\('dark'\)/.test(dioramaSrc) || !/new MutationObserver/.test(dioramaSrc)) {
     throw new Error('diorama 昼夜未跟随站内 ThemeToggle');
   }
-  if (!/const PETAL_COUNT = 32/.test(dioramaSrc) || !/controls\.enableZoom = false/.test(dioramaSrc)) {
-    throw new Error('diorama 未保留 32 片落瓣或轻转视角');
+  if (!/const PETAL_COUNT = 32/.test(dioramaSrc) || !/enableRotate = true/.test(dioramaSrc)) {
+    throw new Error('diorama 未保留 32 片落瓣或拖拽旋转');
+  }
+  if (!/controls\.enableZoom = true/.test(dioramaSrc)
+      || !/MIN_ZOOM = 0\.7/.test(dioramaSrc) || !/MAX_ZOOM = 1\.6/.test(dioramaSrc)
+      || !/addEventListener\('wheel'/.test(dioramaSrc)) {
+    throw new Error('diorama 未启用 0.7×–1.6× 滚轮缩放与边界放行');
   }
   const dioramaChunk = jsFiles.find((f) => /immortal-mountain\..*\.js$/.test(f));
   if (!dioramaChunk) throw new Error('构建产物中缺少按需加载的 diorama 脚本块');
@@ -273,18 +375,42 @@ check('diorama 透明透出 InkCanvas，雾色对齐全站底色且昼夜跟随 
   }
 });
 
-// ---------- issue #6：移动端堆叠、11px 胶囊 HUD、静帧与单指拖拽 ----------
-const mobileCss = [...cssAll.matchAll(/@media\s*\((?:max-width:\s*767px|width\s*<=\s*767px)\)\s*\{/g)]
-  .map((m) => {
-    let depth = 1, i = m.index + m[0].length;
-    for (; i < cssAll.length && depth > 0; i++) {
-      if (cssAll[i] === '{') depth++;
-      else if (cssAll[i] === '}') depth--;
-    }
-    return cssAll.slice(m.index + m[0].length, i - 1);
-  })
-  .join('\n');
+check('顶栏导航靠右（logo 左，栏目与 GitHub/ThemeToggle 收拢右侧）', () => {
+  const navRule = ruleBodies('.site-nav').join(' ');
+  if (!/justify-content:\s*flex-end/.test(navRule)) throw new Error('顶栏栏目未靠右收拢');
+  const actionsRule = ruleBodies('.site-actions').join(' ');
+  if (!/border-left:\s*1px solid/.test(actionsRule)) throw new Error('导航与操作区缺少极淡分隔线');
+});
 
+check('diorama 常驻淡墨操作提示与底部小字（底2，无邮箱）', () => {
+  const hint = home.match(/<div\b[^>]*data-diorama-hint[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
+  if (!hint.includes('拖拽旋转 · 滚轮缩放') || !hint.includes('单指旋转 · 双指缩放')) {
+    throw new Error('操作提示缺少桌面/移动文案');
+  }
+  const hintRule = ruleBodies('.diorama-hint').join(' ');
+  if (!/\.diorama-hint\[[^\]]*\]\.is-faded\s*\{[^}]*opacity:\s*0?\.35/.test(cssAll)) {
+    throw new Error('提示缺少交互后淡出至 0.35 的规则');
+  }
+  if (!/transition:\s*opacity\s*0?\.45s/.test(hintRule)) throw new Error('提示淡出过渡不是 0.45s');
+  if (!/\.diorama-hint[^{]*\{[^}]*transition:\s*none/.test(reducedMotionCss)) {
+    throw new Error('减动效未兼容提示淡出');
+  }
+  const note = home.match(/<div\b[^>]*data-bottom-note[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
+  if (!note.includes('© 2026 拾阶') || !note.includes('慢笔记事，不问归期')) {
+    throw new Error('底部小字内容不符（底2，无邮箱）');
+  }
+  const noteRule = ruleBodies('.home-bottom-note').join(' ');
+  if (!/font-size:\s*11\.5px/.test(noteRule)) throw new Error('底部小字字号不是 11.5px');
+  if (!/border-top:\s*1px solid color-mix\(in srgb,\s*var\(--color-fg\)\s*8%/.test(noteRule)) {
+    throw new Error('底部小字上方细线不是 8% 透明');
+  }
+  const mNote = ruleBodies('.home-bottom-note', mobileCss).join(' ');
+  if (!/flex-direction:\s*column/.test(mNote) || !/text-align:\s*center/.test(mNote)) {
+    throw new Error('移动端底部小字未居中叠两行');
+  }
+});
+
+// ---------- issue #6：移动端堆叠、11px 胶囊 HUD、静帧与单指拖拽 ----------
 check('移动端画窗约 40%–45% 屏高（42vh）且站名/tagline 竖排', () => {
   const stageRule = mobileCss.match(/\.diorama-stage\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
   if (!/height:\s*clamp\(\s*280px\s*,\s*42vh\s*,\s*400px\s*\)/.test(stageRule)) {
