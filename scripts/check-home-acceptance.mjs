@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Issue #4 验收检查：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
+ * Issue #4 + #5 验收检查：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
  * 用法：pnpm build && pnpm test
  */
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -46,6 +46,9 @@ const walk = (dir, ext) => {
 const htmlFiles = walk(dist, '.html').sort();
 const cssFiles = walk(dist, '.css').sort();
 const fontFiles = walk(dist, '.woff2').sort();
+const jsFiles = walk(dist, '.js').sort();
+const jsText = jsFiles.map((f) => readFileSync(f, 'utf8')).join('\n');
+const dioramaSrc = readFileSync(join(root, 'src/scripts/immortal-mountain.js'), 'utf8');
 const cssText = cssFiles.map((f) => readFileSync(f, 'utf8')).join('\n');
 const css = cssText.replace(/\s+/g, ' ');
 const htmlByFile = new Map(htmlFiles.map((f) => [f, readFileSync(f, 'utf8')]));
@@ -65,7 +68,7 @@ const attr = (tag, name) => {
 };
 const stripTags = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 
-console.log(`检查 ${htmlFiles.length} 个 HTML、${cssFiles.length} 个 CSS、${fontFiles.length} 个 woff2`);
+console.log(`检查 ${htmlFiles.length} 个 HTML、${cssFiles.length} 个 CSS、${jsFiles.length} 个 JS、${fontFiles.length} 个 woff2`);
 
 // ---------- 基础页面存在 ----------
 check('产物包含首页与 blog/tools/about 页面', () => {
@@ -207,6 +210,67 @@ check('站名正下方复用 SealLink 放阴刻「阶」朱砂印章', () => {
   if (!/background:\s*var\(--color-accent\)/.test(markRule)) throw new Error('印章底应为朱砂色');
   if (!/color:\s*var\(--color-seal-fg\)/.test(markRule)) throw new Error('印章字应为米白色');
   if (!/--color-seal-fg:\s*#f6f2ea/i.test(cssAll)) throw new Error('缺少米白印章字令牌 #f6f2ea');
+});
+
+// ---------- issue #5：右栏 diorama 集成、透明融画与淡墨 HUD ----------
+check('右栏接入 diorama 画布，HUD 仅加速/暂停且无重复印章', () => {
+  const stage = home.match(/<div\b[^>]*data-diorama-stage[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
+  if (!stage.includes('data-diorama-canvas')) throw new Error('画窗缺少 data-diorama-canvas');
+  const hud = home.match(/<div\b[^>]*data-diorama-hud[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
+  const buttons = [...hud.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => stripTags(m[1]));
+  if (buttons.length !== 2) throw new Error(`HUD 应仅 2 个按钮，实际 ${buttons.length}`);
+  if (!buttons.includes('按住加速') || !buttons.includes('暂停攀登')) {
+    throw new Error(`HUD 按钮文案不符：${buttons.join('/')}`);
+  }
+  if (home.includes('夜 · 月色') || home.includes('btnTheme') || home.includes('class="seal"')) {
+    throw new Error('首页仍残留 diorama 自带昼夜按钮或 .seal 卡片');
+  }
+  if ((home.match(/data-seal/g) ?? []).length !== 1) {
+    throw new Error('全页应仅有左栏一枚「阶」印章');
+  }
+  if (!home.includes('按住以助力人物加速行进') || !home.includes('暂停或继续攀登')) {
+    throw new Error('HUD 按钮缺少无障碍标签');
+  }
+});
+
+check('淡墨 HUD 落位右下角，暗色态为半透明深墨底 + 浅灰字与描边', () => {
+  const hudRule = cssAll.match(/\.diorama-hud\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/right:\s*12px/.test(hudRule) || !/bottom:\s*12px/.test(hudRule)) {
+    throw new Error('HUD 未落位右下角');
+  }
+  const darkRule = cssAll.match(/\.dark\s+\.diorama-hud-btn\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/background:\s*#101922[0-9a-f]{2}/i.test(darkRule)) {
+    throw new Error('暗色 HUD 应为半透明深墨底');
+  }
+  if (!/color:\s*var\(--color-night-fg-soft\)/.test(darkRule)) {
+    throw new Error('暗色 HUD 应为浅灰字');
+  }
+  if (!/border-color:\s*#d9d4c7[0-9a-f]{2}/i.test(darkRule)) {
+    throw new Error('暗色 HUD 应为浅灰描边');
+  }
+});
+
+check('diorama 透明透出 InkCanvas，雾色对齐全站底色且昼夜跟随 ThemeToggle', () => {
+  if (!/alpha:\s*true/.test(dioramaSrc) || !/setClearColor\(0x000000,\s*0\)/.test(dioramaSrc)) {
+    throw new Error('WebGL 渲染器未启用透明背景');
+  }
+  if (/scene\.background/.test(dioramaSrc)) {
+    throw new Error('diorama 场景不应设置不透明背景');
+  }
+  if (!/fog:\s*C\(0xF7F2E7\)/.test(dioramaSrc) || !/fog:\s*C\(0x101922\)/.test(dioramaSrc)) {
+    throw new Error('雾色未对齐宣纸/夜行山色底色令牌');
+  }
+  if (!/classList\.contains\('dark'\)/.test(dioramaSrc) || !/new MutationObserver/.test(dioramaSrc)) {
+    throw new Error('diorama 昼夜未跟随站内 ThemeToggle');
+  }
+  if (!/const PETAL_COUNT = 32/.test(dioramaSrc) || !/controls\.enableZoom = false/.test(dioramaSrc)) {
+    throw new Error('diorama 未保留 32 片落瓣或轻转视角');
+  }
+  const dioramaChunk = jsFiles.find((f) => /immortal-mountain\..*\.js$/.test(f));
+  if (!dioramaChunk) throw new Error('构建产物中缺少按需加载的 diorama 脚本块');
+  if (!jsText.includes('MutationObserver') || !jsText.includes('attributeFilter:[')) {
+    throw new Error('构建的 diorama 脚本缺少主题监听');
+  }
 });
 
 // ---------- 亮暗底色令牌 ----------
