@@ -67,6 +67,10 @@ controls.enablePan = false;
 controls.minPolarAngle = 0.42;
 controls.maxPolarAngle = 1.36;
 controls.enableZoom = false; // 仅保留轻转视角，不抢占页面纵向滚动
+controls.enableRotate = true;
+// 移动端允许单指拖拽旋转 diorama，已知并接受抢占页面纵向滚动风险（B8）
+controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+renderer.domElement.style.touchAction = 'none';
 controls.rotateSpeed = 0.72;
 controls.update();
 
@@ -1329,6 +1333,8 @@ updatePetals(0, 0);
 // 少年动画：地面起步 → 拾级登顶 → 入亭驻足 → 御剑飞行而下至石阶起点
 // 攀登读共享 stairSteps[]，御剑读共享 swordPath[]
 // ============================================================
+const FADE_IN_TIME = 0.85;  // 循环入场淡入时长：u=0 时少年透明，避开源文件起点（B6）
+const STATIC_TIME = FADE_IN_TIME; // 静帧定格：山脚草地起步且 fade=1，去半透明入场过渡（A8/B6）
 const N_INTERVALS = stairSteps.length - 1;
 const STEP_TIME = 1.20;     // 沉稳缓行
 const PAUSE_TIME = 2.60;    // 半山腰驻足
@@ -1575,7 +1581,7 @@ function setFlyPose(clock) {
   heroBody.position.y = Math.sin(clock * 2.4) * 0.012;
 }
 
-function updateHero(t, clock) {
+function updateHero(t, clock, still = false) {
   const u = ((t % CYCLE_TIME) + CYCLE_TIME) % CYCLE_TIME;
   const last = stairSteps[N_INTERVALS];
   const land = stairSteps[0];
@@ -1716,8 +1722,8 @@ function updateHero(t, clock) {
     heroBody.position.y = lerp(heroBody.position.y, 0, g);
   }
 
-  // 循环首尾于地面雾气中淡出淡入，衔接无痕
-  const fade = clamp(Math.min(u / 0.85, (CYCLE_TIME - u) / 0.85), 0, 1);
+  // 循环首尾于地面雾气中淡出淡入，衔接无痕；静帧直接落 fade=1 终态，无半透明入场过渡（B6）
+  const fade = still ? 1 : clamp(Math.min(u / FADE_IN_TIME, (CYCLE_TIME - u) / FADE_IN_TIME), 0, 1);
   const transparent = fade < 0.999;
   for (const m of heroMaterials) {
     m.transparent = transparent;
@@ -1751,19 +1757,38 @@ function updateTheme(dt) {
 }
 
 // ============================================================
-// 交互、无障碍与窗口自适应
+// 交互、无障碍、静帧降级与窗口自适应
 // ============================================================
+const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const mobileQuery = window.matchMedia('(max-width: 767px)');
+// 移动端与 prefers-reduced-motion 落静帧：山脚草地起步、直接呈现 fade=1 终态（A8/B6）
+const isStaticFrame = () => reducedQuery.matches || mobileQuery.matches;
+
+let raf = 0;
+let staticRaf = 0;
+let running = false;
+function requestStaticRender() {
+  if (running || staticRaf || !isStaticFrame()) return;
+  staticRaf = requestAnimationFrame(() => {
+    staticRaf = 0;
+    controls.update();
+    renderer.render(scene, camera);
+  });
+}
+
 // 昼夜跟随站内 ThemeToggle（html.dark），不设 diorama 独立昼夜按钮（A2/A9）
 const htmlRoot = document.documentElement;
-const syncTheme = () => { themeTarget = htmlRoot.classList.contains('dark') ? 1 : 0; };
+const syncTheme = () => {
+  themeTarget = htmlRoot.classList.contains('dark') ? 1 : 0;
+  if (isStaticFrame()) { themeT = themeTarget; updateTheme(0); requestStaticRender(); }
+};
 syncTheme();
 themeT = themeTarget;
 updateTheme(1);
 new MutationObserver(syncTheme).observe(htmlRoot, { attributes: true, attributeFilter: ['class'] });
 
-const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-let playing = !prefersReduced;
-let ambientOn = !prefersReduced;
+let playing = !isStaticFrame();
+let ambientOn = !isStaticFrame();
 const btnPause = document.getElementById('btnPause');
 const btnBoost = document.getElementById('btnBoost');
 
@@ -1772,7 +1797,11 @@ function syncPauseBtn() {
   btnPause.setAttribute('aria-pressed', String(!playing));
 }
 syncPauseBtn();
-btnPause.addEventListener('click', () => { playing = !playing; syncPauseBtn(); });
+btnPause.addEventListener('click', () => {
+  playing = !playing;
+  syncPauseBtn();
+  if (playing) startLoop(); // 静帧下由用户主动开启动画
+});
 // 助力：按住按钮持续加速（最高 9×），松开立即恢复常速
 let boost = 0;
 let boosting = false;
@@ -1781,6 +1810,7 @@ function setBoost(on) {
   if (!on) boost = 0;
   btnBoost.classList.toggle('boosting', on);
   if (on && !playing) { playing = true; syncPauseBtn(); }
+  if (on) startLoop();
 }
 btnBoost.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -1794,11 +1824,6 @@ btnBoost.addEventListener('pointercancel', endBoost);
 btnBoost.addEventListener('lostpointercapture', endBoost);
 window.addEventListener('pointerup', endBoost);
 window.addEventListener('blur', endBoost);
-window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => {
-  ambientOn = !e.matches;
-  if (e.matches) playing = false;
-  syncPauseBtn();
-});
 
 function onResize() {
   ({ w, h } = measure());
@@ -1811,19 +1836,18 @@ function onResize() {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(w, h);
+  requestStaticRender();
 }
 window.addEventListener('resize', onResize);
 new ResizeObserver(onResize).observe(wrap);
+controls.addEventListener('change', requestStaticRender); // 静帧下仍可单指拖拽旋转（B8）
 
 // ============================================================
-// 主循环
+// 主循环与静帧切换
 // ============================================================
 const clock = new THREE.Clock();
 let envTime = 0;
-updateHero(0, 0);
 
-let raf = 0;
-let running = true;
 function animate() {
   if (!running) return;
   raf = requestAnimationFrame(animate);
@@ -1834,7 +1858,7 @@ function animate() {
   if (boosting) boost = Math.min(1, boost + dt * 2.2); // 按住约 0.3s 达到 9× 并保持
   if (playing) travelTime += dt * (1 + boost * 8.0);
   updateTheme(dt);
-  updateHero(travelTime, elapsed);
+  updateHero(travelTime, elapsed, false);
 
   if (ambientOn) {
     updateSea(envTime);
@@ -1848,14 +1872,50 @@ function animate() {
   controls.update();
   renderer.render(scene, camera);
 }
-animate();
+function startLoop() {
+  if (running) return;
+  running = true;
+  clock.getDelta();
+  animate();
+}
+function enterStaticFrame() {
+  running = false;
+  cancelAnimationFrame(raf);
+  cancelAnimationFrame(staticRaf);
+  staticRaf = 0;
+  playing = false;
+  ambientOn = false;
+  boost = 0;
+  boosting = false;
+  btnBoost.classList.remove('boosting');
+  syncPauseBtn();
+  travelTime = STATIC_TIME;
+  updateHero(travelTime, 0, true);
+  requestStaticRender();
+}
+const onMotionModeChange = () => {
+  if (isStaticFrame()) enterStaticFrame();
+  else { ambientOn = !reducedQuery.matches; startLoop(); }
+};
+reducedQuery.addEventListener('change', onMotionModeChange);
+mobileQuery.addEventListener('change', onMotionModeChange);
+
+if (isStaticFrame()) {
+  travelTime = STATIC_TIME;
+  updateHero(travelTime, 0, true);
+  updateSea(0);
+  renderer.render(scene, camera); // 静态一帧，不启动主循环
+} else {
+  updateHero(travelTime, 0, false);
+  startLoop();
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
+  if (isStaticFrame()) {
+    if (!document.hidden) requestStaticRender();
+  } else if (document.hidden) {
     running = false;
     cancelAnimationFrame(raf);
   } else if (!running) {
-    running = true;
-    clock.getDelta();
-    animate();
+    startLoop();
   }
 });
