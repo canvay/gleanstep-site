@@ -12,11 +12,16 @@ const dist = join(root, 'dist');
 
 const failures = [];
 const checks = [];
+const skipped = [];
 const pass = (name) => checks.push(name);
 const check = (name, fn) => {
   try {
-    const ok = fn();
-    if (ok === false) throw new Error('returned false');
+    const result = fn();
+    if (result === 'skip') {
+      skipped.push(name);
+      return;
+    }
+    if (result === false) throw new Error('returned false');
     pass(name);
   } catch (err) {
     failures.push(`${name}: ${err?.message ?? err}`);
@@ -260,16 +265,17 @@ check('woff2 覆盖构建产物实际用到的全部字符', () => {
   // 站点固定文案/中文标点也纳入覆盖要求（避免构建差异漏检）
   for (const ch of '拾阶大道三千，拾阶而上博客工具关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页印·') required.add(ch);
   const reqArr = [...required].sort();
+  const py = ['python', 'python3'].find((bin) => {
+    const probe = spawnSync(bin, ['-c', 'import fontTools, brotli'], { encoding: 'utf8', env: process.env });
+    return !probe.error && probe.status === 0;
+  });
+  if (!py) return 'skip';
   const pyArgs = [
     '-c',
     'import sys,json; from fontTools.ttLib import TTFont; f=TTFont(sys.argv[1]); print(json.dumps(sorted(f.getBestCmap().keys())))',
     fontFile,
   ];
-  const res = spawnSync('python', pyArgs, { encoding: 'utf8', env: { ...process.env } });
-  if (res.error?.code === 'ENOENT' || /No module named 'fontTools'|No module named 'brotli'/.test(res.stderr ?? '')) {
-    console.warn('  [skip] 本机 Python 缺少 fontTools/brotli，跳过字形覆盖检查（不影响其余检查）。');
-    return;
-  }
+  const res = spawnSync(py, pyArgs, { encoding: 'utf8', env: process.env });
   if (res.status !== 0) throw new Error(`fontTools 读取失败：${res.stderr?.trim()}`);
   const cmap = new Set(JSON.parse(res.stdout));
   const missing = reqArr.filter((ch) => !cmap.has(ch.codePointAt(0)));
@@ -278,9 +284,10 @@ check('woff2 覆盖构建产物实际用到的全部字符', () => {
 
 // ---------- 输出 ----------
 for (const name of checks) console.log(`  ✓ ${name}`);
+for (const name of skipped) console.log(`  - ${name}（跳过：本机 Python 缺少 fontTools/brotli）`);
 if (failures.length) {
   console.error(`\n${failures.length} 项验收检查未通过：`);
   for (const f of failures) console.error(`  ✗ ${f}`);
   process.exit(1);
 }
-console.log(`\n全部 ${checks.length} 项验收检查通过。`);
+console.log(`\n${checks.length} 项验收检查通过${skipped.length ? `，${skipped.length} 项跳过` : ''}。`);
