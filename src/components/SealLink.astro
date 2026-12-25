@@ -1,28 +1,80 @@
 ---
 /**
- * 印章风格入口:朱砂描边方印 + 竖排单字 + 横排栏目名。
- * 悬停时"落印":整章反色、微微压角。
+ * 印章入口:朱砂底米白字阴刻方印 + 竖排单字。
+ * 首页左栏「拾阶」正下方放单字「阶」朱砂印章(B11 / B16)。
  */
 interface Props {
   href: string;
   char: string;
-  label: string;
+  label?: string;
   sub?: string;
+  ariaLabel?: string;
 }
-const { href, char, label, sub } = Astro.props;
+const { href, char, label, sub, ariaLabel } = Astro.props;
 ---
 
-<a
-  href={href}
-  class="group flex flex-col items-center gap-3"
->
-  <span
-    class="grid size-20 place-items-center rounded-md border-2 border-accent text-accent transition-all duration-200 group-hover:rotate-2 group-hover:bg-accent group-hover:text-bg group-hover:shadow-[3px_3px_0_0_var(--color-fg)]"
-  >
-    <span class="vertical-rl text-2xl leading-tight">{char}</span>
+<a href={href} class="seal-link" aria-label={ariaLabel} data-seal>
+  <span class="seal-mark" aria-hidden="true">
+    <span class="vertical-rl seal-char">{char}</span>
   </span>
-  <span class="text-sm tracking-[0.3em] text-fg-soft transition-colors group-hover:text-accent">
-    {label}
-  </span>
-  {sub && <span class="text-xs text-fg-faint">{sub}</span>}
+  {label && <span class="seal-label">{label}</span>}
+  {sub && <span class="seal-sub">{sub}</span>}
 </a>
+
+<style>
+  .seal-link {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .seal-mark {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1.5px solid var(--color-accent);
+    border-radius: 2px;
+    background: var(--color-accent);
+    color: var(--color-seal-fg);
+    transition:
+      transform 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+
+  .seal-link:hover .seal-mark,
+  .seal-link:focus-visible .seal-mark {
+    transform: rotate(-2deg);
+    box-shadow: 2px 2px 0 0 color-mix(in srgb, var(--color-fg) 28%, transparent);
+  }
+
+  .seal-link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 4px;
+    border-radius: 2px;
+  }
+
+  .seal-char {
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .seal-label {
+    color: var(--color-fg-soft);
+    font-size: 12px;
+    letter-spacing: 0.24em;
+    transition: color 0.2s ease;
+  }
+
+  .seal-link:hover .seal-label {
+    color: var(--color-accent);
+  }
+
+  .seal-sub {
+    color: var(--color-fg-faint);
+    font-size: 11px;
+  }
+</style>

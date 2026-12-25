@@ -3,7 +3,19 @@
 /* 暗色模式:手动切换(html.dark)优先,其次跟随系统 */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* 霞鹜文楷 LXGW WenKai(自托管子集化 woff2,来源 lxgw/LxgwWenKai v1.530,OFL-1.1) */
+@font-face {
+  font-family: 'LXGW WenKai';
+  src: url('../assets/fonts/lxgw-wenkai-subset.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 @theme {
+  /* 全站主字体:霞鹜文楷;回退为楷体/宋体/衬线,不使用系统无衬线(A5) */
+  --font-sans: 'LXGW WenKai', 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+
   /* ---- 明:宣纸米白 / 墨黑 / 朱砂 ---- */
   --color-bg: #f7f2e7; /* 宣纸 */
   --color-bg-2: #efe7d5; /* 纸之暗纹 */
@@ -11,13 +23,14 @@
   --color-fg-soft: #55534e;
   --color-fg-faint: #8a877f;
   --color-accent: #b03a2e; /* 朱砂红 */
+  --color-seal-fg: #f6f2ea; /* 印章米白字(阴刻) */
   --color-qing: #3d5a6c; /* 黛青 */
   --color-ochre: #a8845c; /* 赭石(远山淡彩) */
   --color-gold: #c9a227; /* 与 logo 同色 */
 
   /* ---- 暗:「夜行山色」 ---- */
-  --color-night-bg: #15171a;
-  --color-night-bg-2: #1d2025;
+  --color-night-bg: #101922; /* 深墨色:左右栏与全站统一(B10) */
+  --color-night-bg-2: #16222e;
   --color-night-fg: #d9d4c7;
   --color-night-fg-soft: #a5a193;
   --color-night-fg-faint: #716e64;
@@ -39,6 +52,23 @@
   --color-gold: var(--color-night-gold);
 }
 
+/* 布局骨架令牌(参照原型 v3)与底纹色 */
+:root {
+  --page-gutter: clamp(48px, 6vw, 96px);
+  --header-height: 60px;
+  --bg-wash: rgb(239 231 213 / 0.55); /* 宣纸底纹晕染 */
+}
+
+:root.dark {
+  --bg-wash: rgb(22 34 46 / 0.5); /* 夜行山色底纹晕染 */
+}
+
+@media (max-width: 767px) {
+  :root {
+    --header-height: 50px;
+  }
+}
+
 @utility vertical-rl {
   writing-mode: vertical-rl;
   text-orientation: upright;
@@ -46,22 +76,20 @@
 
 @layer base {
   html {
-    /* 系统默认无衬线:不设 font-family,交给 Tailwind 预检的 --font-sans 栈 */
+    font-family: var(--font-sans);
     scroll-behavior: smooth;
   }
 
   body {
     background-color: var(--color-bg);
     color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
     transition:
       background-color 0.4s ease,
       color 0.4s ease;
-    /* 宣纸底纹:极淡的径向晕染 */
-    background-image: radial-gradient(
-      ellipse 120% 80% at 50% -10%,
-      color-mix(in srgb, var(--color-bg-2) 55%, transparent),
-      transparent 70%
-    );
+    /* 宣纸底纹:极淡的径向晕染(全站同一底,左右栏透明融画无接缝) */
+    background-image: radial-gradient(ellipse 120% 80% at 50% -10%, var(--bg-wash), transparent 70%);
   }
 
   /* 朱砂只给提灯与印章入口(见设计规范);选中态用黛青 */

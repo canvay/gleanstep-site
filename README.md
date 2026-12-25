@@ -4,18 +4,19 @@
 
 ## 技术栈
 
-- [Astro 5](https://astro.build) — Islands 架构,页面默认零 JS
-- [Tailwind CSS 4](https://tailwindcss.com) — 原子样式 + 主题令牌
-- 字体:**系统默认无衬线**(零下载、零版面切换,不引入任何 webfont)
+- [Astro 7.4.10](https://astro.build) — Islands 架构,页面默认零 JS
+- [Tailwind CSS 4.3.5](https://tailwindcss.com) — 原子样式 + 主题令牌
+- 字体:全站自托管子集化霞鹜文楷 LXGW WenKai(woff2,版本 v1.530,SIL OFL-1.1;位于 `src/assets/fonts/`,覆盖当前站点字符)
 
 ## 常用命令
 
-包管理器:**pnpm**(`package.json` 已通过 `packageManager` 字段固定版本)
+包管理器:**pnpm 12.18.0**(`package.json` 已通过 `packageManager` 字段固定版本)
 
 | 命令 | 说明 |
 | --- | --- |
 | `pnpm dev` | 本地开发(`localhost:4321/gleanstep-site/`,含 base 前缀) |
 | `pnpm build` | 构建到 `./dist/` |
+| `pnpm test` | 首页验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;检查 `dist/` 产物,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
 | `pnpm preview` | 本地预览构建产物(同样带 base 前缀) |
 
 ## 部署(GitHub Pages)
@@ -29,20 +30,24 @@
 ```text
 src/
   pages/        路由:index(首页)/ blog / tools / about
-  components/   InkCanvas(水墨 Canvas)/ SealLink(印章入口)/ ThemeToggle
-  layouts/      BaseLayout(meta、明暗切换、页脚)
-  styles/       global.css(配色令牌、字体、暗色模式)
+  components/   SiteHeader(全站通栏顶栏)/ InkCanvas(水墨 Canvas)/ SealLink(印章入口)/ ThemeToggle(明暗切换)
+  layouts/      BaseLayout(meta、全站顶栏、明暗切换)
+  lib/          base.ts(base 感知路径前缀)
+  styles/       global.css(配色令牌、文楷字体、暗色模式)
+  assets/fonts/ 霞鹜文楷子集化 woff2 + OFL.txt
 public/logos/   站点 logo(SVG)
+scripts/        check-home-acceptance.mjs(首页验收自检)
+design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照,不参与构建)
 ```
 
 ## 文档
 
 | 文档 | 说明 |
 | --- | --- |
-| [开发计划（Issue #2）](https://github.com/canvay/gleanstep-site/issues/2) | 开发计划:页面规划、设计规范(仙侠风)、里程碑 M1–M4、部署方案 |
+| [开发计划（Issue #2）](https://github.com/canvay/gleanstep-site/issues/2) | 开发计划与已定口径:页面规划、首页视觉/构图规格(A1–A11、B1–B19)、里程碑 M1–M4、部署方案 |
 
 ## 约定
 
-- 性能红线:首页 JS 总量 ≤ 30 KB(gzip),目前仅 InkCanvas 一个内联脚本
+- 性能红线:本轮暂缓、暂不考虑性能红线,仅备查(原口径 1:主文档 JS ≤ 30 KB gzip、仅右侧 3D 视窗一个岛、Lighthouse 移动分 ≥ 95 等,不作为当前验收口径;见 Issue #2 A10)
 - 暗色模式:「夜行山色」,手动切换 + 跟随系统
-- 提交规范:feat / fix / content / style 前缀
+- 提交规范:feat / fix / content / style / docs 前缀
