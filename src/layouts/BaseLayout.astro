@@ -1,6 +1,7 @@
 ---
-// 字体:系统默认无衬线(零下载、零切换),不再引入任何 webfont
+// 字体:全站使用自托管子集化霞鹜文楷 LXGW WenKai(A5)
 import '../styles/global.css';
+import SiteHeader from '../components/SiteHeader.astro';
 
 /** base 感知路径前缀:本地为 "/",GitHub Pages 为 "/gleanstep-site/"(保证以 / 结尾) */
 const BASE = import.meta.env.BASE_URL.endsWith('/')
@@ -36,27 +37,8 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
     </script>
   </head>
   <body class="flex min-h-full flex-col">
+    <SiteHeader />
     <slot />
-
-    <!-- 页脚:墨色底带,配反白组合标 -->
-    <footer class="bg-[var(--color-night-bg)] px-6 py-10 text-[var(--color-night-fg-faint)]">
-      <div class="mx-auto flex max-w-4xl flex-col items-center gap-6 sm:flex-row sm:justify-between">
-        <img src={`${BASE}logos/gleanstep-logo-reverse.svg`} alt="Gleanstep" class="h-10 w-auto" width="720" height="200" />
-        <nav class="flex items-center gap-5 text-sm" aria-label="社交链接">
-          <a
-            href="https://github.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-[var(--color-night-fg-soft)] transition-colors hover:text-[var(--color-night-qing)]"
-          >
-            GitHub
-          </a>
-          <a href="mailto:hello@gleanstep.com" class="text-[var(--color-night-fg-soft)] transition-colors hover:text-[var(--color-night-qing)]"> 邮箱 </a>
-        </nav>
-      </div>
-      <p class="mx-auto mt-5 max-w-4xl text-sm sm:text-left">© 2026 Gleanstep · 拾阶</p>
-      <p class="mx-auto mt-1 max-w-4xl text-sm tracking-[0.3em] sm:text-left">山不语，阶自答</p>
-    </footer>
 
     <script>
       const btn = document.getElementById('theme-toggle');

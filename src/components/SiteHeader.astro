@@ -1,0 +1,192 @@
+---
+/**
+ * 全站统一通栏顶栏（B3 / B13 / B17 / B19）：
+ * 左：现有站点 logo；中：「博客 / 工具 / 关于」直白栏目名；
+ * 右：GitHub 主页 https://github.com/canvay（移动端收敛为图标）+ 图标 ThemeToggle。
+ */
+import ThemeToggle from './ThemeToggle.astro';
+
+/** base 感知路径前缀(保证以 / 结尾) */
+const BASE = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : import.meta.env.BASE_URL + '/';
+
+const baseNoSlash = BASE.replace(/\/+$/, '');
+const pathname = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const current = pathname.startsWith(baseNoSlash) ? pathname.slice(baseNoSlash.length) || '/' : pathname;
+
+const navItems = [
+  { label: '博客', href: `${BASE}blog/`, match: '/blog' },
+  { label: '工具', href: `${BASE}tools/`, match: '/tools' },
+  { label: '关于', href: `${BASE}about/`, match: '/about' },
+];
+---
+
+<header class="site-header" data-site-header>
+  <a class="brand-logo" href={BASE} aria-label="拾阶 Gleanstep 首页">
+    <img
+      src={`${BASE}logos/gleanstep-logo.svg`}
+      alt="Gleanstep"
+      class="block h-6 w-auto md:h-8 dark:hidden"
+      width="544"
+      height="114"
+    />
+    <img
+      src={`${BASE}logos/gleanstep-logo-reverse.svg`}
+      alt=""
+      aria-hidden="true"
+      class="hidden h-6 w-auto md:h-8 dark:block"
+      width="544"
+      height="114"
+    />
+  </a>
+
+  <nav class="site-nav" aria-label="全站导航">
+    {
+      navItems.map((item) => (
+        <a
+          href={item.href}
+          class="nav-link"
+          aria-current={current === item.match || current.startsWith(item.match + '/') ? 'page' : undefined}
+        >
+          {item.label}
+        </a>
+      ))
+    }
+  </nav>
+
+  <div class="site-actions">
+    <a
+      class="github-link"
+      href="https://github.com/canvay"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="GitHub · canvay"
+      title="GitHub · canvay"
+      data-github-link
+    >
+      <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+      </svg>
+      <span class="github-label hidden md:inline">GitHub</span>
+    </a>
+    <ThemeToggle />
+  </div>
+</header>
+
+<style>
+  .site-header {
+    position: relative;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: var(--header-height);
+    padding: 0 var(--page-gutter);
+    border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 12%, transparent);
+    background: transparent;
+  }
+
+  .brand-logo {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    line-height: 0;
+  }
+
+  .site-nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+  }
+
+  .nav-link {
+    padding: 6px 2px;
+    border-bottom: 1px solid transparent;
+    color: var(--color-fg);
+    font-size: 15px;
+    letter-spacing: 0.14em;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-decoration: none;
+    transition:
+      color 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .nav-link:hover,
+  .nav-link:focus-visible {
+    border-bottom-color: var(--color-fg-soft);
+    outline: none;
+  }
+
+  .nav-link[aria-current='page'] {
+    border-bottom-color: var(--color-fg);
+  }
+
+  .site-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .github-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--color-fg) 20%, transparent);
+    border-radius: 999px;
+    color: var(--color-fg-soft);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    text-decoration: none;
+    transition:
+      color 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .github-link:hover,
+  .github-link:focus-visible {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+    outline: none;
+  }
+
+  @media (min-width: 768px) {
+    .github-link {
+      width: auto;
+      height: 36px;
+      padding: 0 12px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .site-header {
+      gap: 4px;
+      padding: 0 12px;
+    }
+
+    .site-nav {
+      gap: 10px;
+    }
+
+    .nav-link {
+      padding: 4px 1px;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+    }
+
+    .site-actions {
+      gap: 4px;
+    }
+  }
+</style>

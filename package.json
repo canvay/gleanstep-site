@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "test": "node scripts/check-home-acceptance.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },
