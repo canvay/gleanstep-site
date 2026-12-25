@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import ImmortalDiorama from '../components/ImmortalDiorama.astro';
 import InkCanvas from '../components/InkCanvas.astro';
 import SealLink from '../components/SealLink.astro';
 import { BASE } from '../lib/base';
@@ -20,10 +21,10 @@ import { BASE } from '../lib/base';
       </div>
     </section>
 
-    <!-- 右栏:符合 B1/B2 的融画式占位(无硬边框/圆角/投影),diorama 由后续块接入 -->
-    <section class="home-right" data-home-right aria-label="少年登山画窗占位">
+    <!-- 右栏:融画式少年登山 diorama(无硬边框/圆角/投影,背景透明透出 InkCanvas) -->
+    <section class="home-right" data-home-right aria-label="少年登山画窗">
       <div class="diorama-stage" data-diorama-stage>
-        <span class="sr-only">少年登山 diorama 画窗（后续块接入）</span>
+        <ImmortalDiorama />
       </div>
     </section>
   </main>
@@ -89,7 +90,7 @@ import { BASE } from '../lib/base';
     text-orientation: upright;
   }
 
-  /* 右栏占位:无硬边框、透明融画,画窗比约 1.17:1(B1 / B2) */
+  /* 右栏画窗:无硬边框、透明融画,画窗比约 1.17:1(B1 / B2) */
   .home-right {
     display: flex;
     flex: 1 1 0;
@@ -105,7 +106,7 @@ import { BASE } from '../lib/base';
     aspect-ratio: 1.17 / 1;
   }
 
-  /* 移动端:上下堆叠,先紧凑画窗占位,站名/tagline 紧随其后(A8 / B9) */
+  /* 移动端:上下堆叠,先紧凑画窗,站名/tagline 紧随其后(A8 / B9) */
   @media (max-width: 767px) {
     .home-hero {
       flex-direction: column;

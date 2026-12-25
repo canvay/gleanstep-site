@@ -1,0 +1,107 @@
+---
+/**
+ * 右栏少年登山 diorama：Three.js 正交悬浮岛微缩场景。
+ * 背景透明透出全屏 InkCanvas，画窗无硬边框/圆角/投影（A1/A6/B2/B5）；
+ * 淡墨 HUD 仅留加速/暂停，昼夜跟随站内 ThemeToggle（A2/A9/B4）。
+ */
+---
+
+<div class="diorama-canvas" data-diorama-canvas aria-hidden="true"></div>
+<div class="diorama-hud" data-diorama-hud>
+  <button class="diorama-hud-btn" id="btnBoost" type="button" aria-label="按住以助力人物加速行进">按住加速</button>
+  <button class="diorama-hud-btn" id="btnPause" type="button" aria-label="暂停或继续攀登" aria-pressed="false">暂停攀登</button>
+</div>
+
+<style>
+  .diorama-canvas {
+    position: absolute;
+    inset: 0;
+  }
+
+  .diorama-canvas :global(canvas) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .diorama-hud {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    display: flex;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .diorama-hud-btn {
+    pointer-events: auto;
+    appearance: none;
+    cursor: pointer;
+    padding: 7px 13px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    line-height: 1.4;
+    color: var(--color-fg-soft);
+    background: rgb(247 242 231 / 0.58);
+    border: 1px solid rgb(44 44 42 / 0.14);
+    border-radius: 3px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    transition:
+      background-color 0.25s ease,
+      color 0.25s ease,
+      border-color 0.25s ease,
+      transform 0.2s ease;
+  }
+
+  .diorama-hud-btn:hover {
+    transform: translateY(-1px);
+    border-color: var(--color-fg-faint);
+  }
+
+  .diorama-hud-btn:active {
+    transform: translateY(0);
+  }
+
+  .diorama-hud-btn:focus-visible {
+    outline: 2px solid var(--color-qing);
+    outline-offset: 3px;
+  }
+
+  .diorama-hud-btn.boosting {
+    color: var(--color-bg);
+    background: var(--color-qing);
+    border-color: var(--color-qing);
+  }
+
+  /* 暗色「夜行山色」：半透明深墨底 + 浅灰字与描边（B4） */
+  :global(.dark) .diorama-hud-btn {
+    color: var(--color-night-fg-soft);
+    background: rgb(16 25 34 / 0.62);
+    border-color: rgb(217 212 199 / 0.22);
+  }
+
+  :global(.dark) .diorama-hud-btn:hover {
+    border-color: var(--color-night-fg-faint);
+  }
+
+  :global(.dark) .diorama-hud-btn.boosting {
+    color: var(--color-night-bg);
+    background: var(--color-night-qing);
+    border-color: var(--color-night-qing);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .diorama-hud-btn {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import('../scripts/immortal-mountain.js');
+</script>

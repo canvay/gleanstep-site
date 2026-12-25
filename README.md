@@ -4,8 +4,9 @@
 
 ## 技术栈
 
-- [Astro 7.4.10](https://astro.build) — Islands 架构,页面默认零 JS
+- [Astro 7.4.10](https://astro.build) — Islands 架构,页面默认零 JS(仅首页右栏 diorama 按需加载 3D 脚本)
 - [Tailwind CSS 4.3.5](https://tailwindcss.com) — 原子样式 + 主题令牌
+- [Three.js 0.170.0](https://threejs.org) — 首页右栏正交悬浮岛少年登山 diorama(透明背景融画,昼夜跟随 ThemeToggle)
 - 字体:全站自托管子集化霞鹜文楷 LXGW WenKai(woff2,版本 v1.530,SIL OFL-1.1;位于 `src/assets/fonts/`,覆盖当前站点字符)
 
 ## 常用命令
@@ -30,9 +31,10 @@
 ```text
 src/
   pages/        路由:index(首页)/ blog / tools / about
-  components/   SiteHeader(全站通栏顶栏)/ InkCanvas(水墨 Canvas)/ SealLink(印章入口)/ ThemeToggle(明暗切换)
+  components/   SiteHeader(全站通栏顶栏)/ InkCanvas(水墨 Canvas)/ ImmortalDiorama(右栏 diorama 与淡墨 HUD)/ SealLink(印章入口)/ ThemeToggle(明暗切换)
   layouts/      BaseLayout(meta、全站顶栏、明暗切换)
   lib/          base.ts(base 感知路径前缀)
+  scripts/      immortal-mountain.js(Three.js 场景、32 片落瓣与主题联动)
   styles/       global.css(配色令牌、文楷字体、暗色模式)
   assets/fonts/ 霞鹜文楷子集化 woff2 + OFL.txt
 public/logos/   站点 logo(SVG)
@@ -49,5 +51,6 @@ design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照
 ## 约定
 
 - 性能红线:本轮暂缓、暂不考虑性能红线,仅备查(原口径 1:主文档 JS ≤ 30 KB gzip、仅右侧 3D 视窗一个岛、Lighthouse 移动分 ≥ 95 等,不作为当前验收口径;见 Issue #2 A10)
-- 暗色模式:「夜行山色」,手动切换 + 跟随系统
+- 暗色模式:「夜行山色」,手动切换 + 跟随系统;diorama 昼夜通过 `html.dark` 联动,不设独立昼夜按钮
+- 首页右栏 diorama:透明透出全屏 InkCanvas,无硬边框/圆角/投影;淡墨 HUD 仅保留加速/暂停并落右下角,支持拖拽轻转视角(移动端堆叠与减动效静帧见 Issue #6)
 - 提交规范:feat / fix / content / style / docs 前缀
