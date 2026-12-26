@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 首页验收检查（Issue #4/#5/#6 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
+ * 首页与全站基座验收检查（Issue #4/#5/#6/#16 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
  * 用法：pnpm build && pnpm test
  */
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -93,8 +93,10 @@ const reducedMotionCss = [...cssAll.matchAll(/@media\s*\(prefers-reduced-motion:
 console.log(`检查 ${htmlFiles.length} 个 HTML、${cssFiles.length} 个 CSS、${jsFiles.length} 个 JS、${fontFiles.length} 个 woff2`);
 
 // ---------- 基础页面存在 ----------
+const sitePages = ['index.html', 'blog/index.html', 'tools/index.html', 'about/index.html'];
+const innerPages = sitePages.filter((p) => p !== 'index.html');
 check('产物包含首页与 blog/tools/about 页面', () => {
-  for (const p of ['index.html', 'blog/index.html', 'tools/index.html', 'about/index.html']) {
+  for (const p of sitePages) {
     if (!htmlByFile.has(join(dist, p))) throw new Error(`缺少 dist/${p}`);
   }
 });
@@ -112,6 +114,37 @@ check('全站无「履痕/法器/其人」「山不语，阶自答」与邮箱',
 check('全站已移除 footer', () => {
   for (const [file, html] of htmlByFile) {
     if (/<footer\b/i.test(html)) throw new Error(`${relative(dist, file)} 仍有 <footer>`);
+  }
+});
+
+// ---------- issue #16：全站基座（内页沿用顶栏/文楷/明暗/底2 页脚，不铺 InkCanvas） ----------
+check('全站每页都有底2页脚落款', () => {
+  for (const [file, html] of htmlByFile) {
+    const footer = html.match(/<div\b[^>]*data-site-footer[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
+    if (!footer) throw new Error(`${relative(dist, file)} 缺少 data-site-footer 底2落款`);
+    if (!footer.includes('© 2026 拾阶') || !footer.includes('慢笔记事，不问归期')) {
+      throw new Error(`${relative(dist, file)} 底2落款文案不符`);
+    }
+  }
+});
+
+check('内页无 InkCanvas（无雾气与落瓣），首页保留氛围画布', () => {
+  if (!home.includes('id="ink-canvas"')) throw new Error('首页缺少 InkCanvas');
+  for (const p of innerPages) {
+    const html = htmlByFile.get(join(dist, p));
+    if (!html) throw new Error(`缺少 dist/${p}`);
+    if (html.includes('ink-canvas')) throw new Error(`内页 dist/${p} 不应包含 InkCanvas`);
+  }
+});
+
+check('博客内页基座（BlogLayout）存在无 InkCanvas 内页壳', () => {
+  const blogHtml = htmlByFile.get(join(dist, 'blog/index.html')) ?? '';
+  if (!/<main\b[^>]*data-blog-main[^>]*>/.test(blogHtml)) {
+    throw new Error('博客内页缺少 data-blog-main 内页壳');
+  }
+  const rule = ruleBodies('.blog-main').join(' ');
+  if (!/flex:\s*1/.test(rule) || !/flex-direction:\s*column/.test(rule)) {
+    throw new Error('博客内页壳应纵向自适应撑开（flex:1 / column）以便页脚落底');
   }
 });
 
