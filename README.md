@@ -35,7 +35,7 @@
 ```text
 src/
   content.config.ts  Content Collections 定义(blog 集合,loader + schema)
-  content/blog/      博客文章目录(gleanstep-origin.mdx: 首篇《Gleanstep 缘起》,首次提交保持 draft: true)
+  content/blog/      博客文章目录(gleanstep-origin.mdx: 首篇《Gleanstep 缘起》,已公开,无 draft)
   pages/        路由:index(首页)/ blog/index(列表+页内标签筛选+年份归档)/ blog/[...slug](文章详情)/ rss.xml(全文 RSS)/ tools / about
   components/   SiteHeader(全站通栏顶栏)/ SiteFooter(底2 页脚落款)/ InkCanvas(水墨 Canvas,仅首页)/ ImmortalDiorama(右栏 diorama 与淡墨 HUD)/ SealLink(印章入口)/ ThemeToggle(明暗切换)
   layouts/      BaseLayout(meta、全站顶栏、明暗切换、底2 页脚)/ BlogLayout(博客内页壳,沿用 BaseLayout 且不铺 InkCanvas)
@@ -72,6 +72,6 @@ design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照
 - 文章详情页(`/blog/[...slug]/`):`getStaticPaths` 仅从 `getPublishedPosts()` 生成非草稿静态页;渲染 `.md`/`.mdx` 与 MDX 组件;Shiki 输出 `--shiki-light*`/`--shiki-dark*` CSS 变量,`global.css` 用 `.dark` 选择器切换代码块背景与文字(不写死单色),随 ThemeToggle 即时切换;目录只保留正文 `h2`/`h3` 并锚点跳转;上一篇为更早发布、下一篇为更晚发布(均仅非草稿,首/末篇不渲染对应方向,无空链接);仅输出 `title`(标题加站点后缀)与 `description`(优先 frontmatter,缺失回退正文首段/站点默认)元信息,不显示阅读时长/字数,不做 canonical/OG
 - 分发:`src/pages/rss.xml.ts` 用 `@astrojs/rss` + Astro Container 渲染 `.md`/`.mdx` 全文写入 `content:encoded`(条目仅非草稿,绝对链接带 `/gleanstep-site` 前缀,`description` 优先 frontmatter 否则首段);`@astrojs/sitemap` 生成的 `sitemap-index.xml` / `sitemap-0.xml` 已自带 base 前缀,仅包含构建出的非草稿页面(草稿不生成静态页故不出现),无需额外 `serialize`
 - 内页沿用全站基座:`BaseLayout` 统一渲染 `SiteHeader`、霞鹜文楷、亮暗双态与 `SiteFooter`(底2 落款,无邮箱);博客内页(列表/归档/详情)使用 `BlogLayout`(内含 `<main data-blog-main>`,不铺 `InkCanvas`),占位页(博客/工具/关于)同样不铺 `InkCanvas`
-- 首篇《Gleanstep 缘起》(`src/content/blog/gleanstep-origin.mdx`):纯「缘起」叙事、不配图、无 h1(标题由详情页模板渲染),首次提交保持 `draft: true`;验收检查会扫描 `src/content/blog/` 中的草稿并确认其 slug/标题/导语不出现在 `dist/`(列表、归档、详情、RSS、sitemap 与静态产物);待主人验收后再去掉 draft 公开
+- 首篇《Gleanstep 缘起》(`src/content/blog/gleanstep-origin.mdx`):已公开(无 `draft`;纯「缘起」叙事、不配图、无 h1,标题由详情页模板渲染);验收检查会扫描 `src/content/blog/` 中 `draft: true` 的文章并确认其 slug/标题/导语不出现在 `dist/`(列表、归档、详情、RSS、sitemap 与静态产物),该规则对以后新增的草稿仍适用
 - `astro.config.mjs`:保留 `site: https://canvay.github.io` 与 `base: /gleanstep-site`;接入 `mdx()` 与 `sitemap()`,Shiki 配置 `themes: { light: 'github-light', dark: 'github-dark' }`、`defaultColor: false`;新增博客界面文案/文章内容后若 `pnpm test` 提示 woff2 缺字,需用完整霞鹜文楷 v1.530(`LXGWWenKai-Regular.ttf`)重新子集化 `src/assets/fonts/lxgw-wenkai-subset.woff2`:`pyftsubset --flavor=woff2 --layout-features='*'`,字符集在原有子集基础上并入构建 HTML 文本、站点固定文案与 `src/content/blog/` 文章字符(验收检查的字体覆盖也会校验文章源文件字符)
 - 提交规范:feat / fix / content / style / docs 前缀
