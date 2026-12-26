@@ -61,6 +61,7 @@
 :root {
   --page-gutter: clamp(48px, 6vw, 96px);
   --header-height: 60px;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
   --bg-wash: rgb(239 231 213 / 0.55); /* 宣纸底纹晕染 */
 }
 
@@ -102,4 +103,30 @@
     background-color: var(--color-qing);
     color: var(--color-bg);
   }
+}
+
+/* Shiki 双主题：亮态取 --shiki-light* CSS 变量，暗态由 html.dark 切换至 --shiki-dark*，
+   代码块背景与文字都随主题令牌走，不写死单色 */
+.astro-code {
+  background-color: var(--shiki-light-bg) !important;
+}
+
+.astro-code,
+.astro-code span {
+  color: var(--shiki-light);
+  font-style: var(--shiki-light-font-style);
+  font-weight: var(--shiki-light-font-weight);
+  text-decoration: var(--shiki-light-text-decoration);
+}
+
+:root.dark .astro-code {
+  background-color: var(--shiki-dark-bg) !important;
+}
+
+:root.dark .astro-code,
+:root.dark .astro-code span {
+  color: var(--shiki-dark);
+  font-style: var(--shiki-dark-font-style);
+  font-weight: var(--shiki-dark-font-weight);
+  text-decoration: var(--shiki-dark-text-decoration);
 }
