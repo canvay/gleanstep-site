@@ -1,9 +1,9 @@
 import { defineCollection } from 'astro:content';
-import { glob } from 'astro/loaders';
+import { blogLoader } from './lib/blog-loader';
 import { blogSchema } from './lib/blog-schema';
 
 const blog = defineCollection({
-  loader: glob({ pattern: '**/*.md', base: './src/content/blog' }),
+  loader: blogLoader,
   schema: blogSchema,
 });
 

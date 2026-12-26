@@ -83,9 +83,8 @@ test('createBlogRepository.getPostBySlug 仅返回已发布文章，草稿按不
   assert.equal(await repository.getPostBySlug('missing'), undefined);
 });
 
-test('groupPostsByYear 按年倒序分组，组内按 date 倒序', () => {
-  const published = selectPublishedPosts(samplePosts());
-  const groups = groupPostsByYear(published);
+test('groupPostsByYear 按年倒序分组、组内按 date 倒序，并默认排除草稿', () => {
+  const groups = groupPostsByYear(samplePosts());
 
   assert.deepEqual(
     groups.map((g) => [g.year, g.posts.map((p) => p.id)]),
@@ -106,14 +105,19 @@ test('groupPostsByYear 使用 UTC 年份，避免时区把跨年日期分错组'
   assert.equal(groups[0].year, 2025);
 });
 
-test('getAllTags 汇总去重标签，filterPostsByTag 按标签筛选且不改动输入', () => {
-  const published = selectPublishedPosts(samplePosts());
+test('getAllTags 汇总去重标签，filterPostsByTag 按标签筛选，均默认排除草稿且不改动输入', () => {
+  const input = samplePosts();
 
-  assert.deepEqual(getAllTags(published), ['旧事', '站记', '随笔']);
+  assert.deepEqual(getAllTags(input), ['旧事', '站记', '随笔']);
   assert.deepEqual(
-    filterPostsByTag(published, '旧事').map((p) => p.id),
+    filterPostsByTag(input, '旧事').map((p) => p.id),
+    ['oldest', 'older-same-year'],
+  );
+  assert.deepEqual(
+    filterPostsByTag(selectPublishedPosts(input), '旧事').map((p) => p.id),
     ['older-same-year', 'oldest'],
   );
-  assert.deepEqual(filterPostsByTag(published, '不存在'), []);
-  assert.equal(published.length, 4);
+  assert.deepEqual(filterPostsByTag(input, '草稿'), []);
+  assert.deepEqual(filterPostsByTag(input, '不存在'), []);
+  assert.equal(input.length, 5);
 });

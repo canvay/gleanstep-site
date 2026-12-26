@@ -19,7 +19,7 @@ export interface BlogPostRecord {
 
 type DatedPost = { id: string; data: { date: Date } };
 type DraftablePost = { data: { draft?: boolean } };
-type TaggedPost = { data: { tags: string[] } };
+type TaggedPost = { data: { tags: string[]; draft?: boolean } };
 
 /** 仅 draft: true 视为草稿；缺省/未写视为已发布 */
 export function isPublished(post: DraftablePost): boolean {
@@ -59,12 +59,12 @@ export function createBlogRepository<Post extends BlogPostRecord>(
   };
 }
 
-/** 归档用：按 UTC 年份倒序分组，组内 date 倒序 */
-export function groupPostsByYear<T extends DatedPost>(
+/** 归档用：按 UTC 年份倒序分组，组内 date 倒序；默认排除草稿 */
+export function groupPostsByYear<T extends DatedPost & DraftablePost>(
   posts: readonly T[],
 ): Array<{ year: number; posts: T[] }> {
   const groups = new Map<number, T[]>();
-  for (const post of posts) {
+  for (const post of posts.filter(isPublished)) {
     const year = post.data.date.getUTCFullYear();
     const group = groups.get(year) ?? [];
     group.push(post);
@@ -75,16 +75,16 @@ export function groupPostsByYear<T extends DatedPost>(
     .map(([year, group]) => ({ year, posts: sortPostsByDateDesc(group) }));
 }
 
-/** 标签筛选用：去重后的全部标签（码点升序，保证构建确定性） */
+/** 标签筛选用：去重后的全部标签（码点升序，保证构建确定性）；默认排除草稿 */
 export function getAllTags(posts: readonly TaggedPost[]): string[] {
   const tags = new Set<string>();
-  for (const post of posts) {
+  for (const post of posts.filter(isPublished)) {
     for (const tag of post.data.tags) tags.add(tag);
   }
   return [...tags].sort();
 }
 
-/** 按标签筛选（保持入参顺序；调用方先取已发布列表即可同时排除草稿） */
+/** 按标签筛选（保持入参顺序）；默认排除草稿 */
 export function filterPostsByTag<T extends TaggedPost>(posts: readonly T[], tag: string): T[] {
-  return posts.filter((post) => post.data.tags.includes(tag));
+  return posts.filter((post) => isPublished(post) && post.data.tags.includes(tag));
 }

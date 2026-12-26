@@ -30,13 +30,18 @@ test('blog schema 的 draft 缺省为 false，description 可省略', () => {
   assert.equal(parsed.description, undefined);
 });
 
-test('blog schema 接受 Date 实例作为 date', () => {
-  const parsed = blogSchema.parse({
+test('blog schema 接受 Date 实例与 ISO 时间戳作为 date', () => {
+  const fromDate = blogSchema.parse({
     ...validFrontmatter(),
     date: new Date('2026-01-02T03:04:05.000Z'),
   });
+  assert.equal(fromDate.date.toISOString(), '2026-01-02T03:04:05.000Z');
 
-  assert.equal(parsed.date.toISOString(), '2026-01-02T03:04:05.000Z');
+  const fromTimestamp = blogSchema.parse({
+    ...validFrontmatter(),
+    date: '2026-12-26T10:30:00+08:00',
+  });
+  assert.equal(fromTimestamp.date.toISOString(), '2026-12-26T02:30:00.000Z');
 });
 
 test('blog schema 缺必填字段时校验失败', () => {
@@ -51,6 +56,7 @@ test('blog schema 拒绝类型错误的字段', () => {
   const badInputs = [
     ['title 非字符串', { ...validFrontmatter(), title: 123 }],
     ['title 为空字符串', { ...validFrontmatter(), title: '' }],
+    ['title 仅有空白', { ...validFrontmatter(), title: '   ' }],
     ['tags 不是数组', { ...validFrontmatter(), tags: '随笔' }],
     ['tags 数组含非字符串', { ...validFrontmatter(), tags: ['随笔', 42] }],
     ['draft 非布尔值', { ...validFrontmatter(), draft: 'true' }],
@@ -62,8 +68,24 @@ test('blog schema 拒绝类型错误的字段', () => {
   }
 });
 
-test('blog schema 拒绝无效或非日期类型的 date', () => {
-  const badDates = [undefined, null, '', 'not-a-date', true, 12345, {}, new Date('not-a-date')];
+test('blog schema 拒绝无效或非 ISO 日期类型的 date', () => {
+  const badDates = [
+    undefined,
+    null,
+    '',
+    '   ',
+    'not-a-date',
+    '2026-02-30',
+    '2026-04-31',
+    '2026-13-01',
+    '2026',
+    '0',
+    '12/26/2026',
+    true,
+    12345,
+    {},
+    new Date('not-a-date'),
+  ];
 
   for (const date of badDates) {
     const input = { ...validFrontmatter(), date };

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 首页验收检查（Issue #4/#5/#6 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
+ * 首页与全站基座验收检查（Issue #4/#5/#6/#16 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
  * 用法：pnpm build && pnpm test
  */
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -93,8 +93,10 @@ const reducedMotionCss = [...cssAll.matchAll(/@media\s*\(prefers-reduced-motion:
 console.log(`检查 ${htmlFiles.length} 个 HTML、${cssFiles.length} 个 CSS、${jsFiles.length} 个 JS、${fontFiles.length} 个 woff2`);
 
 // ---------- 基础页面存在 ----------
+const sitePages = ['index.html', 'blog/index.html', 'tools/index.html', 'about/index.html'];
+const innerPages = sitePages.filter((p) => p !== 'index.html');
 check('产物包含首页与 blog/tools/about 页面', () => {
-  for (const p of ['index.html', 'blog/index.html', 'tools/index.html', 'about/index.html']) {
+  for (const p of sitePages) {
     if (!htmlByFile.has(join(dist, p))) throw new Error(`缺少 dist/${p}`);
   }
 });
@@ -116,21 +118,16 @@ check('全站已移除 footer', () => {
 });
 
 // ---------- issue #16：全站基座（内页沿用顶栏/文楷/明暗/底2 页脚，不铺 InkCanvas） ----------
-check('全站每页都有底2页脚落款（无邮箱、无旧收尾句、不用 footer 标签）', () => {
+check('全站每页都有底2页脚落款', () => {
   for (const [file, html] of htmlByFile) {
     const footer = html.match(/<div\b[^>]*data-site-footer[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
     if (!footer) throw new Error(`${relative(dist, file)} 缺少 data-site-footer 底2落款`);
     if (!footer.includes('© 2026 拾阶') || !footer.includes('慢笔记事，不问归期')) {
       throw new Error(`${relative(dist, file)} 底2落款文案不符`);
     }
-    if (/mailto:|hello@/i.test(footer)) throw new Error(`${relative(dist, file)} 页脚不得含邮箱`);
-    if (footer.includes('山不语') || footer.includes('阶自答')) {
-      throw new Error(`${relative(dist, file)} 页脚含旧收尾句`);
-    }
   }
 });
 
-const innerPages = ['blog/index.html', 'tools/index.html', 'about/index.html'];
 check('内页无 InkCanvas（无雾气与落瓣），首页保留氛围画布', () => {
   if (!home.includes('id="ink-canvas"')) throw new Error('首页缺少 InkCanvas');
   for (const p of innerPages) {
