@@ -1,11 +1,17 @@
 #!/usr/bin/env node
 /**
- * 首页与全站基座验收检查（Issue #4/#5/#6/#16 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
+ * 首页与全站基座验收检查（Issue #4/#5/#6/#16/#18 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
  * 用法：pnpm build && pnpm test
  */
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import {
+  getBlogTags,
+  getDraftLeakMarkers,
+  isDraftSource,
+  listBlogContentFiles,
+} from '../src/lib/blog-content.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const dist = join(root, 'dist');
@@ -33,12 +39,14 @@ if (!existsSync(dist)) {
   process.exit(1);
 }
 
+const toPosixPath = (path) => path.split('\\').join('/');
+
 const walk = (dir, ext) => {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) out.push(...walk(path, ext));
-    else if (entry.name.endsWith(ext)) out.push(path);
+    else if (!ext || entry.name.endsWith(ext)) out.push(path);
   }
   return out;
 };
@@ -47,6 +55,20 @@ const htmlFiles = walk(dist, '.html').sort();
 const cssFiles = walk(dist, '.css').sort();
 const fontFiles = walk(dist, '.woff2').sort();
 const jsFiles = walk(dist, '.js').sort();
+const contentDir = join(root, 'src/content/blog');
+const contentFiles = await listBlogContentFiles(contentDir);
+const contentSources = new Map(contentFiles.map((file) => [file, readFileSync(file, 'utf8')]));
+const publishedTags = new Set();
+const draftMarkers = [];
+for (const [file, source] of contentSources) {
+  if (!isDraftSource(source)) {
+    for (const tag of getBlogTags(source)) publishedTags.add(tag);
+    continue;
+  }
+  const slug = toPosixPath(relative(contentDir, file)).replace(/\.mdx?$/, '');
+  const markers = getDraftLeakMarkers(source, slug);
+  if (markers) draftMarkers.push({ file, ...markers });
+}
 const jsText = jsFiles.map((f) => readFileSync(f, 'utf8')).join('\n');
 const dioramaSrc = readFileSync(join(root, 'src/scripts/immortal-mountain.js'), 'utf8');
 const cssText = cssFiles.map((f) => readFileSync(f, 'utf8')).join('\n');
@@ -145,6 +167,39 @@ check('博客内页基座（BlogLayout）存在无 InkCanvas 内页壳', () => {
   const rule = ruleBodies('.blog-main').join(' ');
   if (!/flex:\s*1/.test(rule) || !/flex-direction:\s*column/.test(rule)) {
     throw new Error('博客内页壳应纵向自适应撑开（flex:1 / column）以便页脚落底');
+  }
+});
+
+// ---------- issue #18：草稿不泄漏到任何产物 ----------
+check('草稿文章不泄漏到列表/详情/归档/RSS/sitemap/静态产物', () => {
+  if (draftMarkers.length === 0) return true;
+  const textArtifacts = walk(dist)
+    .filter((file) => /\.(?:html|xml|js|css|json|txt|svg)$/i.test(file))
+    .map((file) => ({
+      path: toPosixPath(relative(dist, file)),
+      text: readFileSync(file, 'utf8'),
+    }));
+  for (const draft of draftMarkers) {
+    const label = toPosixPath(relative(root, draft.file));
+    const slugRef = `blog/${draft.slug}`;
+    const markersToFind = [
+      ['标题', draft.title],
+      ['导语', draft.description],
+      ...draft.tags.filter((tag) => !publishedTags.has(tag)).map((tag) => ['标签', tag]),
+    ];
+    for (const artifact of textArtifacts) {
+      if (artifact.path.startsWith(`${slugRef}/`)) {
+        throw new Error(`${label} 是草稿，但产物中存在 ${artifact.path}`);
+      }
+      if (artifact.text.includes(slugRef)) {
+        throw new Error(`${label} 是草稿，但 ${artifact.path} 引用了 ${slugRef}`);
+      }
+      for (const [name, value] of markersToFind) {
+        if (value && artifact.text.includes(value)) {
+          throw new Error(`${label} 是草稿，但 ${artifact.path} 含其${name}「${value}」`);
+        }
+      }
+    }
   }
 });
 
@@ -540,12 +595,17 @@ check('woff2 覆盖构建产物实际用到的全部字符', () => {
     .replace(/&#39;|&#x27;/g, "'")
     .replace(/&nbsp;/g, ' ');
   const required = new Set();
-  for (const ch of text) {
-    const cp = ch.codePointAt(0);
-    if (cp > 0x7e && !/\s/.test(ch)) required.add(ch);
-  }
+  const addRequiredChars = (source) => {
+    for (const ch of source) {
+      const cp = ch.codePointAt(0);
+      if (cp > 0x7e && !/\s/.test(ch)) required.add(ch);
+    }
+  };
+  addRequiredChars(text);
   // 站点固定文案/中文标点也纳入覆盖要求（避免构建差异漏检）
-  for (const ch of '拾阶大道三千，拾阶而上博客工具关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页印·') required.add(ch);
+  addRequiredChars('拾阶大道三千，拾阶而上博客工具关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页印·');
+  // 文章源文件（含草稿）的字符也须被字体覆盖，避免草稿未进构建 HTML 时缺字漏检
+  for (const source of contentSources.values()) addRequiredChars(source);
   const reqArr = [...required].sort();
   const py = ['python', 'python3'].find((bin) => {
     const probe = spawnSync(bin, ['-c', 'import fontTools, brotli'], { encoding: 'utf8', env: process.env });
