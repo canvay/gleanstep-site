@@ -17,7 +17,8 @@
 | --- | --- |
 | `pnpm dev` | 本地开发(`localhost:4321/gleanstep-site/`,含 base 前缀) |
 | `pnpm build` | 构建到 `./dist/` |
-| `pnpm test` | 首页验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;覆盖 Issue #4/#5/#6、左栏字号方案 B / 印章 S2、顶栏靠右、缩放提示与底部小字的 `dist/` 产物检查,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
+| `pnpm test` | 单元测试(`tests/`,覆盖博客 schema 与数据层) + 产物验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;覆盖 Issue #4/#5/#6/#16、左栏字号方案 B / 印章 S2、顶栏靠右、缩放提示、底2 页脚与内页无 InkCanvas 的 `dist/` 产物检查,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
+| `pnpm test:unit` | 仅跑 `tests/` 下的 Node 内置测试(无需先构建,直接验证博客 schema 与数据层) |
 | `pnpm preview` | 本地预览构建产物(同样带 base 前缀) |
 
 ## 部署(GitHub Pages)
@@ -30,15 +31,18 @@
 
 ```text
 src/
+  content.config.ts  Content Collections 定义(blog 集合,loader + schema)
+  content/blog/      博客 Markdown 文章目录(首篇由后续块加入;空目录用 .gitkeep 占位)
   pages/        路由:index(首页)/ blog / tools / about
-  components/   SiteHeader(全站通栏顶栏)/ InkCanvas(水墨 Canvas)/ ImmortalDiorama(右栏 diorama 与淡墨 HUD)/ SealLink(印章入口)/ ThemeToggle(明暗切换)
-  layouts/      BaseLayout(meta、全站顶栏、明暗切换)
-  lib/          base.ts(base 感知路径前缀)
+  components/   SiteHeader(全站通栏顶栏)/ SiteFooter(底2 页脚落款)/ InkCanvas(水墨 Canvas,仅首页)/ ImmortalDiorama(右栏 diorama 与淡墨 HUD)/ SealLink(印章入口)/ ThemeToggle(明暗切换)
+  layouts/      BaseLayout(meta、全站顶栏、明暗切换、底2 页脚)/ BlogLayout(博客内页壳,沿用 BaseLayout 且不铺 InkCanvas)
+  lib/          base.ts(base 感知路径前缀)/ blog-schema.ts(frontmatter 校验)/ blog-core.ts(纯数据逻辑)/ blog.ts(astro:content 取数入口)
   scripts/      immortal-mountain.js(Three.js 场景、32 片落瓣与主题联动)
   styles/       global.css(配色令牌、文楷字体、暗色模式)
   assets/fonts/ 霞鹜文楷子集化 woff2 + OFL.txt
 public/logos/   站点 logo(SVG)
-scripts/        check-home-acceptance.mjs(首页验收自检)
+scripts/        check-home-acceptance.mjs(首页与全站基座验收自检)
+tests/          blog-schema / blog-data 单元测试(node --test)
 design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照,不参与构建)
 ```
 
@@ -58,4 +62,7 @@ design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照
 - 首页右栏 diorama:透明透出全屏 InkCanvas,无硬边框/圆角/投影;淡墨 HUD 仅保留加速/暂停并落右下角,支持拖拽轻转视角;画布内滚轮/双指缩放 0.7×–1.6×(到达边界后放行页面滚动),HUD 上方常驻淡墨操作提示(桌面「拖拽旋转 · 滚轮缩放」/移动「单指旋转 · 双指缩放」),首次拖拽或滚轮交互后淡出至 0.35(0.45s 过渡,`prefers-reduced-motion` 兼容)
 - 底部小字(底2):左「© 2026 拾阶」/ 右「慢笔记事，不问归期」,11.5px,上方 8% 透明 1px 细线,移动端居中叠两行,不放邮箱(不恢复 `<footer>`)
 - 移动端与减动效:上下堆叠(先 42vh 紧凑 diorama,后竖排站名/tagline 与入口),HUD 收敛为右下 11px 小胶囊,允许单指拖拽旋转;移动端与 `prefers-reduced-motion` 下直接落山脚草地起步、`fade=1` 静帧终态,少年保持 `hero.scale = 0.40`(见 Issue #6)
+- 博客 frontmatter(`src/lib/blog-schema.ts`):`title` 必填非空 string、`date` 必填有效日期、`tags` 必填 `string[]`、`draft` 布尔缺省 `false`、`description` 可选 string;缺必填字段或类型错误时构建直接失败
+- 博客数据读取统一走 `src/lib/blog.ts`:`getPublishedPosts()` 返回按 `date` 倒序的全部已发布文章(首版不分页),`getPostBySlug()` 仅返回已发布文章;`draft: true` 在数据层默认排除,列表/归档/RSS/sitemap/`getStaticPaths` 均须从这两个接口取数,另导出 `groupPostsByYear` / `getAllTags` / `filterPostsByTag` 供归档与标签筛选复用
+- 内页沿用全站基座:`BaseLayout` 统一渲染 `SiteHeader`、霞鹜文楷、亮暗双态与 `SiteFooter`(底2 落款,无邮箱);博客内页(列表/归档/详情)使用 `BlogLayout`(内含 `<main data-blog-main>`,不铺 `InkCanvas`),占位页(博客/工具/关于)同样不铺 `InkCanvas`
 - 提交规范:feat / fix / content / style / docs 前缀

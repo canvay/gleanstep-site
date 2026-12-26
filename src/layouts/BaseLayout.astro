@@ -2,6 +2,7 @@
 // 字体:全站使用自托管子集化霞鹜文楷 LXGW WenKai(A5)
 import '../styles/global.css';
 import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
 import { BASE } from '../lib/base';
 
 interface Props {
@@ -35,6 +36,7 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
   <body class="flex min-h-full flex-col">
     <SiteHeader />
     <slot />
+    <SiteFooter />
 
     <script>
       const btn = document.getElementById('theme-toggle');
