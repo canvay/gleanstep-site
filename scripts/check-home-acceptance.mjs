@@ -364,9 +364,16 @@ check('diorama 透明透出 InkCanvas，雾色对齐全站底色且昼夜跟随 
     throw new Error('diorama 未保留 32 片落瓣或拖拽旋转');
   }
   if (!/controls\.enableZoom = true/.test(dioramaSrc)
-      || !/MIN_ZOOM = 0\.7/.test(dioramaSrc) || !/MAX_ZOOM = 1\.6/.test(dioramaSrc)
+      || !/MIN_ZOOM = 0\.7/.test(dioramaSrc)
       || !/addEventListener\('wheel'/.test(dioramaSrc)) {
-    throw new Error('diorama 未启用 0.7×–1.6× 滚轮缩放与边界放行');
+    throw new Error('diorama 未启用缩放与边界放行（滚轮缩放下限 0.7×，上限随内容动态使全景不切边）');
+  }
+  if (!/applyZoomBounds\(\)/.test(dioramaSrc)) {
+    throw new Error('diorama 缺少 applyZoomBounds()');
+  }
+  const applyCount = (dioramaSrc.match(/applyZoomBounds\(\)/g) || []).length;
+  if (applyCount < 3) {
+    throw new Error('applyZoomBounds() 应在 animate、requestStaticRender、onResize 中各调用一次');
   }
   const dioramaChunk = jsFiles.find((f) => /immortal-mountain\..*\.js$/.test(f));
   if (!dioramaChunk) throw new Error('构建产物中缺少按需加载的 diorama 脚本块');

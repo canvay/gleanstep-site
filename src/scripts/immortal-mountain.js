@@ -60,7 +60,7 @@ camera.position.set(17, 16.2, 17);
 camera.lookAt(0, 1.6, 0);
 
 const MIN_ZOOM = 0.7;
-const MAX_ZOOM = 1.6;
+const FIT_MARGIN = 0.98; // 内容在每个半轴方向上最多占用 98%，留 2% 画布呼吸边距
 const hintEl = document.querySelector('[data-diorama-hint]');
 let hintFaded = false;
 const fadeHint = () => {
@@ -76,9 +76,8 @@ controls.dampingFactor = 0.065;
 controls.enablePan = false;
 controls.minPolarAngle = 0.42;
 controls.maxPolarAngle = 1.36;
-controls.enableZoom = true; // 画布内滚轮/双指缩放 0.7×–1.6×，边界放行页面滚动
+controls.enableZoom = true; // 滚轮/双指缩放，上限随内容与视角动态计算使全景不切边，到边界后放行页面滚动
 controls.minZoom = MIN_ZOOM;
-controls.maxZoom = MAX_ZOOM;
 controls.enableRotate = true;
 // 移动端单指拖拽旋转、双指缩放
 controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
@@ -87,11 +86,11 @@ controls.rotateSpeed = 0.72;
 controls.update();
 controls.addEventListener('start', fadeHint); // 首次拖拽或双指交互后提示淡出
 
-// 捕获阶段接管滚轮：范围内缩放，到达 0.7×/1.6× 边界后不 preventDefault，放行页面滚动
+// 捕获阶段接管滚轮：范围内缩放，到达上下边界后不 preventDefault，放行页面滚动
 wrap.addEventListener('wheel', (e) => {
   e.stopPropagation();
   const delta = clamp(e.deltaY, -120, 120);
-  const next = clamp(camera.zoom * Math.exp(-delta * 0.0015), MIN_ZOOM, MAX_ZOOM);
+  const next = clamp(camera.zoom * Math.exp(-delta * 0.0015), MIN_ZOOM, zoomFit().max);
   if (Math.abs(next - camera.zoom) < 1e-4) return;
   e.preventDefault();
   camera.zoom = next;
@@ -1525,6 +1524,80 @@ const swordPath = sampleCentripetalCatmullRom(flightWaypoints, 121).map((p, i, a
 });
 const N_FLIGHT = swordPath.length - 1;
 
+// ============================================================
+// 采集真实顶点采样点与御剑航线，供缩放上限动态计算
+// ============================================================
+const fitPointsArr = [];
+diorama.updateMatrixWorld(true);
+diorama.traverse((obj) => {
+  if (!(obj instanceof THREE.Mesh)) return;
+  if (obj instanceof THREE.InstancedMesh) return;
+  if (obj === petals) return;
+  const pos = obj.geometry.attributes.position;
+  if (!pos) return;
+  const stride = Math.max(1, Math.floor(pos.count / 48));
+  const m = obj.matrixWorld.elements;
+  for (let i = 0; i < pos.count; i += stride) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    fitPointsArr.push(
+      m[0]*x + m[4]*y + m[8]*z  + m[12],
+      m[1]*x + m[5]*y + m[9]*z  + m[13],
+      m[2]*x + m[6]*y + m[10]*z + m[14]
+    );
+  }
+});
+// 御剑航线：少年立于航点之上、身高约 0.5，取航点与其头顶两点
+for (const wp of swordPath) {
+  const p = wp.pos;
+  fitPointsArr.push(p.x, p.y, p.z, p.x, p.y + 0.5, p.z);
+}
+const fitPoints = new Float32Array(fitPointsArr);
+
+// 视角与画布尺寸不变时内容范围不变，缓存范围以免逐帧重算
+let fitExtentsKey = '', fitExtents = null;
+function zoomFit() {
+  camera.updateMatrixWorld();
+  const e = camera.matrixWorld.elements;
+  const HH = camera.top;
+  const HW = camera.right;
+  // right = column 0, up = column 1; centre is the fixed point on the diorama axis
+  const rx = e[0], ry = e[1], rz = e[2];
+  const ux = e[4], uy = e[5], uz = e[6];
+  const key = `${rx},${ry},${rz},${ux},${uy},${uz},${HH},${HW}`;
+  if (key !== fitExtentsKey) {
+    fitExtentsKey = key;
+    const CX = 0, CY = 1.6, CZ = 0;
+    let hx = 0, top = 0, bottom = 0;
+    for (let i = 0; i < fitPoints.length; i += 3) {
+      const dx = fitPoints[i] - CX, dy = fitPoints[i + 1] - CY, dz = fitPoints[i + 2] - CZ;
+      hx = Math.max(hx, Math.abs(rx*dx + ry*dy + rz*dz));
+      const yp = ux*dx + uy*dy + uz*dz;
+      top = Math.max(top, yp);
+      bottom = Math.max(bottom, -yp);
+    }
+    fitExtents = { hx, top, bottom, uy };
+  }
+  const { hx, top, bottom } = fitExtents;
+  const edge = HH * FIT_MARGIN;
+  const max = FIT_MARGIN * Math.min(HW / Math.max(hx, 1e-6), (2 * edge) / Math.max(top + bottom, 1e-6));
+  const Z = Math.min(camera.zoom, max);
+  // 放大后内容偏向的一侧贴边时，视图沿竖轴上移或下移使其回到画布内
+  const over = Math.max(top, bottom) - edge / Z;
+  const shiftY = over > 0 ? Math.sign(top - bottom) * over / uy : 0;
+  return { max, shiftY };
+}
+
+function applyZoomBounds() {
+  const fit = zoomFit();
+  if (camera.zoom > fit.max || camera.zoom < MIN_ZOOM) {
+    camera.zoom = clamp(camera.zoom, MIN_ZOOM, fit.max);
+    camera.updateProjectionMatrix();
+  }
+  const delta = 1.6 + fit.shiftY - controls.target.y;
+  controls.target.y += delta;
+  camera.position.y += delta;
+}
+
 // 按弧长速度权重重映射飞行时间：主峰盘旋提速，绕伴峰舒缓，返程大幅提速，起落柔和缓入缓出
 const flightArc = [0];
 for (let i = 1; i <= N_FLIGHT; i++) {
@@ -1671,7 +1744,9 @@ function updateHero(t, clock, still = false) {
     camDir.normalize();
     const camRight = new THREE.Vector3(-camDir.z, 0, camDir.x).normalize(); // 屏幕正右
     const camToward = camDir.clone().multiplyScalar(-1); // 朝向观者：水平投影落在屏幕下方
-    const scrR = 8.00, scrD = -0.40; // 屏幕正右略偏上（3 点钟方向），比原先更远
+    const launchX = Math.abs(camRight.x * (launchStand.x - controls.target.x) + camRight.z * (launchStand.z - controls.target.z));
+    const scrR = Math.min(8.00, (camera.right - 0.35) / camera.zoom - launchX);
+    const scrD = -0.40;
     const dy = 1.80; // 起点高于人物，自上方俯掠而来
     const towardSpan = (scrD + dy * Math.cos(elev)) / Math.sin(elev);
     const startX = launchStand.x + camRight.x * scrR + camToward.x * towardSpan;
@@ -1799,6 +1874,7 @@ function requestStaticRender() {
   staticRaf = requestAnimationFrame(() => {
     staticRaf = 0;
     controls.update();
+    applyZoomBounds();
     renderer.render(scene, camera);
   });
 }
@@ -1863,6 +1939,7 @@ function onResize() {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(w, h);
+  applyZoomBounds();
   requestStaticRender();
 }
 window.addEventListener('resize', onResize);
@@ -1897,6 +1974,7 @@ function animate() {
   }
 
   controls.update();
+  applyZoomBounds();
   renderer.render(scene, camera);
 }
 function startLoop() {
