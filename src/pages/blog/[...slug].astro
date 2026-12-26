@@ -1,0 +1,514 @@
+---
+/**
+ * 文章详情页：仅从 getPublishedPosts() 生成静态页（draft: true 不生成）；
+ * 渲染 .md / .mdx（含 MDX 组件）与 Shiki 双主题代码高亮，
+ * 提供 h2/h3 目录、上一篇/下一篇（仅非草稿）与 title/description 元信息。
+ */
+import { render } from 'astro:content';
+import BlogLayout from '../../layouts/BlogLayout.astro';
+import { BASE } from '../../lib/base';
+import { getPublishedPosts, type BlogPost } from '../../lib/blog';
+import {
+  buildExcerpt,
+  buildToc,
+  formatPostDate,
+  getAdjacentPosts,
+} from '../../lib/blog-view';
+
+export async function getStaticPaths() {
+  const posts = await getPublishedPosts();
+  return posts.map((post) => ({
+    params: { slug: post.id },
+    props: { post },
+  }));
+}
+
+interface Props {
+  post: BlogPost;
+}
+
+const { post } = Astro.props;
+const posts = await getPublishedPosts();
+const { Content, headings } = await render(post);
+const toc = buildToc(headings);
+const { newer, older } = getAdjacentPosts(posts, post.id);
+
+const isoDate = formatPostDate(post.data.date);
+const metaDescription =
+  post.data.description?.trim() ||
+  buildExcerpt({ body: post.body }, 120) ||
+  '拾阶 Gleanstep 的随笔与札记。';
+const olderHref = older ? `${BASE}blog/${older.id}/` : null;
+const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
+---
+
+<BlogLayout title={`${post.data.title} —— 拾阶 Gleanstep`} description={metaDescription}>
+  <article class="post-article" data-post-article data-slug={post.id}>
+    <header class="article-header">
+      <a class="article-back" href={`${BASE}blog/`}>← 博客</a>
+      <h1 class="article-title">{post.data.title}</h1>
+      <div class="article-meta">
+        <time class="article-date" datetime={isoDate}>{isoDate}</time>
+        {
+          post.data.tags.length > 0 && (
+            <span class="article-tags" aria-label="标签">
+              {post.data.tags.map((tag) => <span class="article-tag">#{tag}</span>)}
+            </span>
+          )
+        }
+      </div>
+    </header>
+
+    {
+      toc.length > 0 && (
+        <nav class="article-toc" aria-label="文章目录" data-article-toc>
+          <h2 class="toc-title">目录</h2>
+          <ol class="toc-list">
+            {toc.map((item) => (
+              <li class="toc-item">
+                <a class={`toc-link toc-depth-${item.depth}`} href={`#${item.slug}`}>{item.text}</a>
+                {item.children.length > 0 && (
+                  <ol class="toc-sublist">
+                    {item.children.map((child) => (
+                      <li class="toc-item">
+                        <a class={`toc-link toc-depth-${child.depth}`} href={`#${child.slug}`}>{child.text}</a>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )
+    }
+
+    <div class="article-content" data-article-content>
+      <Content />
+    </div>
+
+    {
+      (older || newer) && (
+        <nav class="post-nav" aria-label="上一篇与下一篇" data-post-nav>
+          {older && olderHref ? (
+            <a class="post-nav-link post-nav-older" href={olderHref} rel="prev">
+              <span class="post-nav-label">← 上一篇</span>
+              <span class="post-nav-title">{older.data.title}</span>
+            </a>
+          ) : (
+            <span class="post-nav-spacer" aria-hidden="true" />
+          )}
+          {newer && newerHref ? (
+            <a class="post-nav-link post-nav-newer" href={newerHref} rel="next">
+              <span class="post-nav-label">下一篇 →</span>
+              <span class="post-nav-title">{newer.data.title}</span>
+            </a>
+          ) : (
+            <span class="post-nav-spacer" aria-hidden="true" />
+          )}
+        </nav>
+      )
+    }
+  </article>
+</BlogLayout>
+
+<style>
+  .post-article {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    max-width: 760px;
+    min-width: 0;
+    margin: 0 auto;
+  }
+
+  .article-header {
+    margin-bottom: 28px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 10%, transparent);
+  }
+
+  .article-back {
+    display: inline-block;
+    margin-bottom: 18px;
+    padding-bottom: 2px;
+    border-bottom: 1px solid transparent;
+    color: var(--color-fg-faint);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    line-height: 1.5;
+    text-decoration: none;
+    transition:
+      color 0.18s ease,
+      border-color 0.18s ease;
+  }
+
+  .article-back:hover,
+  .article-back:focus-visible {
+    color: var(--color-fg);
+    border-bottom-color: var(--color-fg-soft);
+    outline: none;
+  }
+
+  .article-title {
+    margin: 0 0 14px;
+    color: var(--color-fg);
+    font-size: clamp(26px, 3.2vw, 36px);
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .article-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    color: var(--color-fg-faint);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .article-date {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.06em;
+  }
+
+  .article-tags {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    letter-spacing: 0.06em;
+  }
+
+  .article-tag {
+    color: var(--color-fg-faint);
+  }
+
+  .article-toc {
+    margin: 0 0 32px;
+    padding: 2px 0 2px 16px;
+    border-left: 1px solid color-mix(in srgb, var(--color-fg) 18%, transparent);
+  }
+
+  .toc-title {
+    margin: 0 0 10px;
+    color: var(--color-fg-faint);
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0.2em;
+    line-height: 1.5;
+  }
+
+  .toc-list,
+  .toc-sublist {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .toc-sublist {
+    margin-top: 5px;
+    padding-left: 14px;
+    border-left: 1px solid color-mix(in srgb, var(--color-fg) 10%, transparent);
+  }
+
+  .toc-item {
+    margin: 4px 0;
+    line-height: 1.6;
+  }
+
+  .toc-link {
+    padding-bottom: 1px;
+    border-bottom: 1px solid transparent;
+    color: var(--color-fg-soft);
+    font-size: 14px;
+    letter-spacing: 0.03em;
+    text-decoration: none;
+    transition:
+      color 0.16s ease,
+      border-color 0.16s ease;
+  }
+
+  .toc-link.toc-depth-3 {
+    color: var(--color-fg-faint);
+    font-size: 13px;
+  }
+
+  .toc-link:hover,
+  .toc-link:focus-visible {
+    color: var(--color-accent);
+    border-bottom-color: var(--color-accent);
+    outline: none;
+  }
+
+  .article-content {
+    min-width: 0;
+    color: var(--color-fg);
+    font-size: 16.5px;
+    letter-spacing: 0.02em;
+    line-height: 1.9;
+    overflow-wrap: anywhere;
+  }
+
+  .article-content :global(p) {
+    margin: 0 0 1.2em;
+  }
+
+  .article-content :global(h2) {
+    margin: 2em 0 0.8em;
+    color: var(--color-fg);
+    font-size: 24px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    line-height: 1.4;
+    scroll-margin-top: calc(var(--header-height) + 20px);
+  }
+
+  .article-content :global(h3) {
+    margin: 1.6em 0 0.6em;
+    color: var(--color-fg);
+    font-size: 19px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    line-height: 1.45;
+    scroll-margin-top: calc(var(--header-height) + 20px);
+  }
+
+  .article-content :global(a) {
+    color: var(--color-accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+    text-underline-offset: 3px;
+    transition:
+      color 0.16s ease,
+      text-decoration-color 0.16s ease;
+  }
+
+  .article-content :global(a:hover),
+  .article-content :global(a:focus-visible) {
+    color: var(--color-qing);
+    text-decoration-color: currentColor;
+  }
+
+  .article-content :global(ul),
+  .article-content :global(ol) {
+    margin: 0 0 1.2em;
+    padding-left: 1.5em;
+  }
+
+  .article-content :global(li) {
+    margin: 0.35em 0;
+  }
+
+  .article-content :global(li > p) {
+    margin: 0.4em 0;
+  }
+
+  .article-content :global(blockquote) {
+    margin: 1.4em 0;
+    padding: 2px 0 2px 16px;
+    border-left: 2px solid color-mix(in srgb, var(--color-fg) 20%, transparent);
+    color: var(--color-fg-soft);
+  }
+
+  .article-content :global(blockquote p:last-child) {
+    margin-bottom: 0;
+  }
+
+  .article-content :global(hr) {
+    margin: 2em 0;
+    border: 0;
+    border-top: 1px solid color-mix(in srgb, var(--color-fg) 12%, transparent);
+  }
+
+  .article-content :global(img) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 1.4em auto;
+  }
+
+  .article-content :global(table) {
+    width: 100%;
+    margin: 1.4em 0;
+    border-collapse: collapse;
+    font-size: 14.5px;
+  }
+
+  .article-content :global(th),
+  .article-content :global(td) {
+    padding: 8px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 12%, transparent);
+    text-align: left;
+  }
+
+  .article-content :global(th) {
+    color: var(--color-fg-soft);
+    font-weight: 500;
+  }
+
+  .article-content :global(:not(pre) > code) {
+    padding: 0.12em 0.38em;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--color-fg) 7%, transparent);
+    color: var(--color-fg);
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    overflow-wrap: anywhere;
+  }
+
+  .article-content :global(pre) {
+    max-width: 100%;
+    margin: 1.5em 0;
+    border: 1px solid color-mix(in srgb, var(--color-fg) 10%, transparent);
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.7;
+  }
+
+  .article-content :global(pre.astro-code) {
+    padding: 16px 18px;
+    overflow-x: auto;
+  }
+
+  .article-content :global(pre code) {
+    background: transparent;
+    font-family: inherit;
+    font-size: inherit;
+  }
+
+  .post-nav {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 56px;
+    padding-top: 24px;
+    border-top: 1px solid color-mix(in srgb, var(--color-fg) 10%, transparent);
+  }
+
+  .post-nav-link {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 48%;
+    min-width: 0;
+    padding: 4px 0;
+    color: var(--color-fg);
+    text-decoration: none;
+  }
+
+  .post-nav-older {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .post-nav-newer {
+    align-items: flex-end;
+    margin-left: auto;
+    text-align: right;
+  }
+
+  .post-nav-label {
+    color: var(--color-fg-faint);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    line-height: 1.5;
+  }
+
+  .post-nav-title {
+    color: var(--color-fg-soft);
+    font-size: 15.5px;
+    letter-spacing: 0.03em;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    transition: color 0.18s ease;
+  }
+
+  .post-nav-link:hover .post-nav-title,
+  .post-nav-link:focus-visible .post-nav-title {
+    color: var(--color-accent);
+  }
+
+  .post-nav-link:focus-visible {
+    outline: 2px dashed var(--color-accent);
+    outline-offset: 4px;
+  }
+
+  .post-nav-spacer {
+    flex: 1 1 0;
+  }
+
+  @media (max-width: 767px) {
+    .article-header {
+      margin-bottom: 22px;
+      padding-bottom: 22px;
+    }
+
+    .article-title {
+      font-size: 26px;
+    }
+
+    .article-toc {
+      margin-bottom: 26px;
+      padding-left: 14px;
+    }
+
+    .article-content {
+      font-size: 16px;
+      line-height: 1.85;
+    }
+
+    .article-content :global(h2) {
+      font-size: 21px;
+    }
+
+    .article-content :global(h3) {
+      font-size: 17.5px;
+    }
+
+    .article-content :global(pre) {
+      font-size: 12.5px;
+    }
+
+    .article-content :global(pre.astro-code) {
+      padding: 13px 14px;
+    }
+
+    .post-nav {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 18px;
+      margin-top: 40px;
+    }
+
+    .post-nav-link {
+      max-width: 100%;
+      align-items: flex-start;
+      margin-left: 0;
+      text-align: left;
+    }
+
+    .post-nav-newer {
+      align-items: flex-start;
+      text-align: left;
+    }
+
+    .post-nav-spacer {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .article-back,
+    .toc-link,
+    .article-content :global(a),
+    .post-nav-title {
+      transition: none;
+    }
+  }
+</style>
