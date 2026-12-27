@@ -186,6 +186,22 @@ export function buildExcerpt(
   return truncateCodePoints(text, Math.max(1, maxLength));
 }
 
+const MARKDOWN_SOURCE_LINK_RE = /\[[^\]]*原文(?:链接|来源)[^\]]*\]\((https?:\/\/[^\s)]+)\)/;
+const HTML_SOURCE_LINK_RE =
+  /<a\b[^>]*\bhref="(https?:\/\/[^\s"]+)"[^>]*>[^<]*原文(?:链接|来源)[^<]*<\/a>/;
+
+/**
+ * 转载文章列表展示用：从正文转载声明里的「[原文链接](url)」或
+ * `<a href="url">原文链接</a>` 提取原文来源 URL（优先正文开头声明）；无则返回 null。
+ */
+export function extractOriginalSourceUrl(markdown: string): string | null {
+  const source = markdown.replace(/^﻿/, '').replace(FRONTMATTER_RE, '');
+  const markdownMatch = MARKDOWN_SOURCE_LINK_RE.exec(source);
+  if (markdownMatch) return markdownMatch[1];
+  const htmlMatch = HTML_SOURCE_LINK_RE.exec(source);
+  return htmlMatch ? htmlMatch[1] : null;
+}
+
 /** 以 UTC 输出 YYYY-MM-DD（与按年分组的 UTC 口径一致） */
 export function formatPostDate(date: Date): string {
   return date.toISOString().slice(0, 10);

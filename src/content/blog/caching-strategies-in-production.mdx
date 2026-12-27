@@ -1,0 +1,1830 @@
+---
+title: "生产环境缓存策略：我们如何让 API 快了 67 倍"
+date: 2026-12-28
+tags:
+  - 转载
+  - 系统设计
+  - 后端
+  - 缓存
+description: "转载 · 90 天系统设计系列第 2 周：用 Redis、缓存失效与 CDN 把响应从 800ms 降到 12ms。"
+author: "Ritesh Roushan"
+source: "https://devxritesh.medium.com/caching-strategies-in-production-how-we-made-our-api-67x-faster-4e514e042e0f?sk=603645eb6dcc7d014a6a22115c17136a"
+sourcePublished: 2026-04-05
+draft: false
+---
+
+> **转载声明**：本文系转载，作者 Ritesh Roushan，原文于 2026-04-05 发表于 Medium（<a href="https://devxritesh.medium.com/caching-strategies-in-production-how-we-made-our-api-67x-faster-4e514e042e0f?sk=603645eb6dcc7d014a6a22115c17136a" target="_blank" rel="noopener noreferrer">原文链接</a>）。中文翻译仅供学习交流，版权归原作者所有。
+
+## 系统设计系列第 2 周 -> 使用 Redis、缓存失效模式和 CDN 优化，将响应时间从 800ms 降到 12ms
+
+*非会员：* [*点此阅读*](https://medium.com/@devxritesh/caching-strategies-in-production-how-we-made-our-api-67x-faster-4e514e042e0f?sk=603645eb6dcc7d014a6a22115c17136a)
+
+## 引言
+
+我们的 API 快撑不住了……
+
+- 响应时间：每个请求 800ms。
+- 用户抱怨不断。
+- 仪表盘加载要 5–10 秒。
+
+每一条数据库查询都在扫描几十万行数据。
+
+我们有两个选择：
+
+1. 花钱上更大的数据库服务器（$5,000/月）
+2. 加缓存（$200/月）
+
+我们选择了缓存：
+
+- 响应时间降到了 12ms。
+- 数据库负载降低了 95%。
+- 用户满意了。
+- 危机解除。
+
+这是我们 90 天系统设计系列的第 2 周。
+
+上周我们讲了 **API 设计和数据库基础**。
+
+本周主题：**缓存**。
+
+不讲理论。
+
+不讲《什么是缓存》那种入门知识。
+
+只讲真正的生产模式——正是这些模式决定了「能跑的应用」和「能扩展的应用」之间的差距。
+
+**你将学到：**
+
+在这篇全面的指南中，我们会覆盖：
+
+- 为什么缓存是最大的性能倍增器
+- 从零开始实现 Redis
+- 缓存失效策略（那个经典的难题）
+- CDN 的配置与优化
+- 多层缓存架构
+- 带真实指标的生产案例
+- 常见错误及如何避免
+
+**适合谁读：**
+
+这篇文章面向想要从「能跑的代码」进阶到「能在生产环境中存活下来系统」的后端工程师。
+
+如果你写过 API 但从未实现过缓存，或者加了 Redis 却不理解背后的模式，这篇文章就是为你准备的。
+
+### 真实背景：
+
+本文的一切内容都来自生产环境经验。
+
+这些不是理论示例，
+
+而是我们每天服务数百万请求时实际使用的模式。
+
+- 指标是真实的。
+- 犯过的错是真实的。
+- 解决方案是有效的。
+
+读完这篇文章后，
+
+- 你不仅会理解如何缓存，
+- 还会明白什么时候该缓存、
+- 缓存什么，
+- 以及如何正确地让缓存失效。
+
+你将掌握让系统**快 10–100 倍**的缓存知识。
+
+让我们开始吧。
+
+## 第一部分：为什么缓存如此重要（性能危机）
+
+### 问题所在：数据库是你的瓶颈
+
+大多数应用都遵循这个模式：
+
+```text
+用户请求 → API 服务器 → 数据库查询 → 序列化响应 → 用户
+```
+
+数据库几乎总是最慢的环节。
+
+原因如下：
+
+**数据库操作慢，是因为：**
+
+- **磁盘 I/O：** 数据存在磁盘上（即使有 SSD，也比 RAM 慢）
+- **查询复杂度：** JOIN、聚合、排序都很耗时
+- **网络延迟：** 数据库通常在另一台服务器上
+- **连接开销：** 建立连接需要 50–100ms
+- **锁竞争：** 多条查询争抢同一份数据
+
+**我们生产环境的真实例子：**
+
+一个简单的用户资料查询：
+
+```sql
+SELECT users.*, orders.count, products.total
+FROM users
+LEFT JOIN orders ON orders.user_id = users.id
+LEFT JOIN products ON products.user_id = users.id
+WHERE users.id = 12345;
+```
+
+**不优化的话：**
+
+- 数据库查询时间：450ms
+- 网络传输：50ms
+- JSON 序列化：100ms
+- API 响应时间：600ms
+
+在每秒 1,000 个请求的情况下：
+
+- 数据库负载：每秒 1,000 条查询
+- 数据库 CPU：85%（苦苦支撑）
+- 负载越高，响应时间退化越严重
+
+### 解决方案：缓存层
+
+在 API 和数据库之间插入一层缓存：
+
+```text
+用户请求 → API 服务器 → Redis 缓存 → 数据库（仅未命中时） → 用户
+```
+
+**同样的查询，加上 Redis 缓存后：**
+
+第一个请求（缓存未命中）：
+
+- 查 Redis：2ms（未命中）
+- 查数据库：450ms
+- 写入 Redis：3ms
+- 总计：455ms（和之前差不多）
+
+第二个请求（缓存命中）：
+
+- 查 Redis：2ms（命中！）
+- 返回缓存数据：3ms
+- 总计：**5ms**
+
+**缓存命中时快了 90 倍！**
+
+### 真实的生产效果
+
+在用户资料接口上实现 Redis 缓存之后：
+
+**缓存前：**
+
+- 平均响应时间：600ms
+- p95 响应时间：1,200ms
+- p99 响应时间：2,500ms
+- 数据库 CPU：85%
+- 数据库查询/秒：1,000
+- API 吞吐量：约 1,500 请求/秒
+
+**缓存后（缓存命中率 90%）：**
+
+- 平均响应时间：45ms（快 13 倍）
+- p95 响应时间：180ms（快 6.6 倍）
+- p99 响应时间：650ms（快 3.8 倍）
+- 数据库 CPU：15%（降低 5.6 倍）
+- 数据库查询/秒：100（降低 10 倍）
+- API 吞吐量：约 15,000 请求/秒（提升 10 倍）
+
+**成本对比：** 不用缓存：
+
+- 需要更大的数据库：$5,000/月
+- 需要更多 API 服务器：$2,000/月
+- 总计：$7,000/月
+
+用缓存：
+
+- Redis 实例：$200/月
+- 原数据库：$800/月
+- 原 API 服务器：$800/月
+- 总计：$1,800/月
+
+**每月省下 $5,200，性能还提升了！**
+
+### 为什么内存如此神奇
+
+秘密在于：
+
+**RAM 与磁盘的速度对比**
+
+RAM（Redis）：
+
+- 访问时间：0.1 微秒
+- 吞吐量：50–100 GB/秒
+- 随机访问：无额外代价
+
+磁盘（数据库）：
+
+- 访问时间：10,000 微秒（SSD）
+- 吞吐量：0.5–3 GB/秒
+- 随机访问：慢得多
+
+**随机访问场景下，RAM 比磁盘快 100,000 倍。**
+
+这就是缓存有效的原因。
+
+这就是 Redis 的神奇之处。
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*Zb6Mdmq-I9Mpy0I0eSEelQ.png)
+
+## 第二部分：Redis 基础（实现指南）
+
+### 什么是 Redis？
+
+Redis（Remote Dictionary Server，远程字典服务器）是一个内存数据结构存储。可以把它看作一个完全活在 RAM 里的键值数据库。
+
+**核心特性：**
+
+- **内存存储：** 所有数据存在 RAM 中（快）
+- **键值存储：** 简单的 get/set 操作
+- **数据结构：** 字符串、哈希、列表、集合、有序集合
+- **持久化：** 可选的磁盘快照
+- **单线程：** 保证原子操作
+- **网络协议：** 基于 TCP，支持多个客户端
+
+### 安装 Redis
+
+**Docker（开发环境推荐）：**
+
+```bash
+docker run -d -p 6379:6379 --name redis redis:7-alpine
+```
+
+**Ubuntu/Debian：**
+
+```bash
+sudo apt-get update
+sudo apt-get install redis-server
+sudo systemctl start redis
+```
+
+**macOS：**
+
+```bash
+brew install redis
+brew services start redis
+```
+
+**验证安装：**
+
+```bash
+redis-cli ping
+# 应返回：PONG
+```
+
+### Redis 基本操作
+
+**使用 redis-cli：**
+
+```bash
+# 设置一个键
+SET user:123 "John Doe"
+
+# 获取一个键
+GET user:123
+# 返回："John Doe"
+
+# 设置过期时间（TTL，单位为秒）
+SETEX user:456 300 "Jane Smith"
+# 5 分钟后过期
+
+# 检查键是否存在
+EXISTS user:123
+# 返回：1（存在）或 0（不存在）
+
+# 删除一个键
+DEL user:123
+
+# 查看剩余 TTL
+TTL user:456
+# 返回：剩余秒数，或 -1（永不过期）
+```
+
+### Python 中使用 Redis（生产代码）
+
+**安装：**
+
+```bash
+pip install redis
+```
+
+**基础实现：**
+
+```python
+import redis
+import json
+from typing import Optional
+
+# 初始化 Redis 连接
+redis_client = redis.Redis(
+    host='localhost',
+    port=6379,
+    db=0,
+    decode_responses=True  # 自动把字节解码为字符串
+)
+def get_user(user_id: int) -> Optional[dict]:
+    """
+    带 Redis 缓存的用户查询
+    """
+    cache_key = f"user:{user_id}"
+    
+    # 1. 先尝试从缓存获取
+    cached_data = redis_client.get(cache_key)
+    
+    if cached_data:
+        print(f"Cache HIT for user {user_id}")
+        return json.loads(cached_data)
+    
+    # 2. 缓存未命中 - 查询数据库
+    print(f"Cache MISS for user {user_id}")
+    user = db.query(
+        "SELECT * FROM users WHERE id = %s", 
+        (user_id,)
+    )
+    
+    if not user:
+        return None
+    
+    # 3. 存入缓存（5 分钟 TTL）
+    redis_client.setex(
+        cache_key,
+        300,  # 5 分钟
+        json.dumps(user)
+    )
+    
+    return user
+```
+
+**带连接池（生产可用）：**
+
+```python
+import redis
+from redis.connection import ConnectionPool
+
+# 创建连接池（复用连接）
+pool = ConnectionPool(
+    host='localhost',
+    port=6379,
+    max_connections=50,  # 最大同时连接数
+    decode_responses=True
+)
+
+redis_client = redis.Redis(connection_pool=pool)
+# 之后和之前一样使用 redis_client
+# 连接由连接池自动管理
+```
+
+### Node.js 中使用 Redis
+
+**安装：**
+
+```bash
+npm install redis
+```
+
+**实现：**
+
+```javascript
+const redis = require('redis');
+
+// 创建 Redis 客户端
+const client = redis.createClient({
+    host: 'localhost',
+    port: 6379
+});
+
+client.on('error', (err) => {
+    console.error('Redis error:', err);
+});
+
+client.on('connect', () => {
+    console.log('Connected to Redis');
+});
+
+async function getUser(userId) {
+    const cacheKey = `user:${userId}`;
+    
+    try {
+        // 先查缓存
+        const cached = await client.get(cacheKey);
+        
+        if (cached) {
+            console.log(`Cache HIT for user ${userId}`);
+            return JSON.parse(cached);
+        }
+        
+        // 缓存未命中 - 查询数据库
+        console.log(`Cache MISS for user ${userId}`);
+        const user = await db.query(
+            'SELECT * FROM users WHERE id = $1',
+            [userId]
+        );
+        
+        if (user) {
+            // 存入缓存（5 分钟 TTL）
+            await client.setEx(
+                cacheKey,
+                300,
+                JSON.stringify(user)
+            );
+        }
+        
+        return user;
+        
+    } catch (error) {
+        console.error('Redis error:', error);
+        // 出错时回退到数据库
+        return await db.query(
+            'SELECT * FROM users WHERE id = $1',
+            [userId]
+        );
+    }
+}
+```
+
+### Cache-Aside 模式（旁路缓存，最常用）
+
+这就是我们一直在用的模式：
+
+- **查缓存 → 未命中 → 查数据库 → 更新缓存**
+```python
+def get_product(product_id: int) -> dict:
+    """
+    Cache-aside 模式实现
+    """
+    cache_key = f"product:{product_id}"
+    
+    # 1. 应用先查缓存
+    cached = redis_client.get(cache_key)
+    if cached:
+        return json.loads(cached)
+    
+    # 2. 缓存未命中 - 应用查询数据库
+    product = db.query(
+        "SELECT * FROM products WHERE id = %s",
+        (product_id,)
+    )
+    
+    # 3. 应用更新缓存
+    if product:
+        redis_client.setex(
+            cache_key,
+            3600,  # 1 小时
+            json.dumps(product)
+        )
+    
+    return product
+```
+
+**为什么选 cache-aside？**
+
+- 由应用控制缓存什么
+- 缓存故障不会搞垮应用（可以回退到数据库）
+- 只缓存真正被请求的数据
+- 简单易懂、容易实现
+
+### 数据序列化
+
+**复杂数据一定要序列化：**
+
+```python
+import json
+from datetime import datetime
+
+# 错误做法 - 直接存 Python 对象
+user = {'name': 'John', 'created': datetime.now()}
+redis_client.set('user:123', user)  # 报错：datetime 无法序列化
+
+# 正确做法 - 序列化为 JSON
+user = {
+    'name': 'John',
+    'created': datetime.now().isoformat()  # 转成字符串
+}
+
+redis_client.set('user:123', json.dumps(user))
+
+# 读取并反序列化
+cached = redis_client.get('user:123')
+user = json.loads(cached)
+```
+
+### 常用的 Redis 数据结构
+
+**字符串（最常用）：**
+
+```python
+redis_client.set('counter', 0)
+redis_client.incr('counter')  # 原子递增
+redis_client.get('counter')  # 返回：'1'
+```
+
+**哈希（存对象）：**
+
+```python
+redis_client.hset('user:123', 'name', 'John')
+redis_client.hset('user:123', 'email', 'john@example.com')
+redis_client.hgetall('user:123')
+# 返回：{'name': 'John', 'email': 'john@example.com'}
+```
+
+**列表（做队列）：**
+
+```python
+redis_client.lpush('queue:jobs', 'job1')
+redis_client.lpush('queue:jobs', 'job2')
+redis_client.rpop('queue:jobs')  # 返回：'job1'（先进先出）
+```
+
+**集合（存唯一元素）：**
+
+```python
+redis_client.sadd('users:active', '123', '456', '789')
+redis_client.sismember('users:active', '123')  # 返回：True
+redis_client.smembers('users:active')  # 返回：{'123', '456', '789'}
+```
+
+### 性能基准测试
+
+**我们生产环境的 Redis 指标：**
+
+单实例 Redis（32GB 内存）：
+
+- 吞吐量：约 100,000 操作/秒
+- 延迟 p50：0.5ms
+- 延迟 p99：2ms
+- 内存占用：12GB（4,000 万个键）
+- CPU 占用：15–25%
+
+**对比 PostgreSQL：**
+
+- 吞吐量：约 5,000 查询/秒（复杂查询）
+- 延迟 p50：50ms
+- 延迟 p99：500ms
+- 内存占用：64GB
+- CPU 占用：60–80%
+
+**对于简单的键值操作，Redis 快 20 倍。**
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*CAdEtVYuPx_1DfTUrrAQQw.png)
+
+***那句著名的名言：***
+
+> 计算机科学中只有两件难事：缓存失效和给东西命名。
+>
+> —— Phil Karlton
+
+缓存失效之所以难，难在***时机和一致性***。
+
+当你更新数据库里的数据时，
+
+如何确保缓存也反映了这些变化？
+
+**核心问题：**
+
+- 时间 10:00:00.000 → 缓存存储：user.email = "old<span>@</span>example.com"
+- 时间 10:00:00.001 → 数据库更新：user.email = "new<span>@</span>example.com"
+- 时间 10:00:00.002 → 用户请求个人资料
+- 时间 10:00:00.003 → 缓存返回："old<span>@</span>example.com" ✗
+
+**结果：**
+
+- 用户看到过期数据。
+- 困惑。
+- Bug。
+- 愤怒的用户。
+### 策略 1：TTL（存活时间）
+
+**最简单的方案：给所有缓存数据设置过期时间。**
+
+```python
+# 缓存 5 分钟
+redis_client.setex(
+    f"user:{user_id}",
+    300,  # 5 分钟 = 300 秒
+    json.dumps(user)
+)
+```
+
+**工作原理：**
+
+- 数据带着过期时间戳被缓存
+- TTL 到了之后 Redis 自动删除
+- 下一个请求就是缓存未命中
+- 从数据库加载新数据
+
+**优点：**
+
+- 实现简单
+- 自动清理
+- 适合读多写少的数据
+- 数据更新时无需改代码
+
+**缺点：**
+
+- 在整个 TTL 期间数据都可能是过期的
+- 对数据库的变化没有反应
+- 大量键同时过期时会有缓存雪崩风险
+
+**适用场景：**
+
+- 数据不经常变化
+- 可接受最终一致性
+- 读多写少的负载（读写比 100:1）
+
+**示例：**
+
+商品目录（价格每天变一次，但每天被读取几千次）
+
+```python
+def get_product(product_id: int) -> dict:
+    cache_key = f"product:{product_id}"
+    
+    cached = redis_client.get(cache_key)
+    if cached:
+        return json.loads(cached)
+    
+    product = db.get_product(product_id)
+    
+    # 缓存 1 小时（商品不常变化）
+    redis_client.setex(cache_key, 3600, json.dumps(product))
+    
+    return product
+```
+
+### 策略 2：Write-Through（直写缓存）
+
+**每次写入时同时更新缓存和数据库。**
+
+```python
+def update_user(user_id: int, data: dict):
+    """
+    Write-through：同时更新数据库和缓存
+    """
+    # 1. 先更新数据库
+    db.execute(
+        "UPDATE users SET name = %s, email = %s WHERE id = %s",
+        (data['name'], data['email'], user_id)
+    )
+    
+    # 2. 立即更新缓存
+    redis_client.set(
+        f"user:{user_id}",
+        json.dumps(data)
+    )
+    
+    return data
+```
+
+**优点：**
+
+- 缓存永远是新的
+- 没有过期数据
+- 读延迟稳定（永远从缓存读）
+
+**缺点：**
+
+- 写延迟更高（两次操作）
+- 如果缓存写失败但数据库写成功怎么办？
+- 写路径复杂度增加
+- 从未被读取的数据白白占用缓存空间
+
+**适用场景：**
+
+- 必须保持新鲜的 critical 数据（用户权限、账户余额）
+- 读多、且有小幅频繁更新的场景
+- 能容忍写入稍慢
+
+**生产示例：**
+
+```python
+from contextlib import contextmanager
+
+@contextmanager
+def atomic_update():
+    """
+    确保数据库和缓存要么一起更新、要么一起失败
+    """
+    try:
+        db.begin_transaction()
+        yield
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise e
+
+def update_user_profile(user_id: int, profile: dict):
+    with atomic_update():
+        # 更新数据库
+        db.execute(
+            "UPDATE users SET profile = %s WHERE id = %s",
+            (json.dumps(profile), user_id)
+        )
+        
+        # 更新缓存（在同一个事务作用域内）
+        redis_client.set(
+            f"user:{user_id}:profile",
+            json.dumps(profile)
+        )
+```
+
+### 策略 3：Write-Aside（旁路写入 / 缓存失效）
+
+**生产环境最常用的模式：** 更新数据库，然后从缓存中删除。
+
+```python
+def update_user(user_id: int, data: dict):
+    """
+    Write-aside：更新数据库，让缓存失效
+    """
+    # 1. 更新数据库
+    db.execute(
+        "UPDATE users SET name = %s, email = %s WHERE id = %s",
+        (data['name'], data['email'], user_id)
+    )
+    
+    # 2. 让缓存失效（不是更新，而是删除）
+    redis_client.delete(f"user:{user_id}")
+    
+    # 3. 下一次读取会是缓存未命中
+    # 4. 缓存会用新数据重建
+```
+
+**为什么删除而不是更新？**
+
+- 更简单（一次删除 vs 复杂的更新）
+- 更好地处理部分更新
+- 缓存用完整的新数据重建
+- 缓存与数据库不一致的概率更低
+
+**优点：**
+
+- 比 write-through 简单
+- 缓存总是用最新数据重建
+- 能很好地处理复杂更新
+- 缓存只存被请求过的数据
+
+**缺点：**
+
+- 下一次读取更慢（缓存未命中）
+- 如果大量请求同时到达，可能引发惊群效应
+
+**适用场景：**
+
+- 最常用的模式（80% 的场景）
+- 更新频率低于读取频率
+- 能容忍更新后的一次慢读取
+
+**带错误处理的生产代码：**
+
+```python
+def update_user_email(user_id: int, new_email: str):
+    try:
+        # 1. 更新数据库（事实来源）
+        db.execute(
+            "UPDATE users SET email = %s, updated_at = NOW() WHERE id = %s",
+            (new_email, user_id)
+        )
+        
+        # 2. 让相关的缓存失效
+        cache_keys = [
+            f"user:{user_id}",
+            f"user:{user_id}:profile",
+            f"user:email:{new_email}",  # 如果你按邮箱缓存的话
+        ]
+        
+        for key in cache_keys:
+            try:
+                redis_client.delete(key)
+            except redis.RedisError as e:
+                # 记日志但不失败（数据库才是事实来源）
+                logger.error(f"Cache invalidation failed for {key}: {e}")
+        
+        return {"success": True}
+        
+    except Exception as e:
+        logger.error(f"Update failed: {e}")
+        raise
+```
+
+### 惊群效应（Thundering Herd）问题
+
+**场景：** 热门键的缓存过期了。同时来了 1,000 个请求。
+
+```text
+时间 10:00:00 → "homepage" 键的缓存过期
+时间 10:00:01 → 1,000 个请求查缓存
+时间 10:00:01 → 1,000 个请求全部看到缓存 MISS
+时间 10:00:01 → 1,000 个请求全部去查数据库
+时间 10:00:02 → 数据库在负载下崩溃
+```
+
+**解决方案：用锁防止缓存雪崩**
+
+```python
+import time
+
+def get_with_lock(key: str, fetch_function, ttl: int = 300):
+    """
+    用分布式锁防止缓存雪崩
+    """
+    # 尝试从缓存获取
+    cached = redis_client.get(key)
+    if cached:
+        return json.loads(cached)
+
+    
+    # 缓存未命中 - 尝试获取锁
+    lock_key = f"lock:{key}"
+    lock_acquired = redis_client.set(
+        lock_key,
+        "1",
+        ex=10,  # 锁 10 秒后过期
+        nx=True  # 仅在键不存在时设置
+    )
+
+    
+    if lock_acquired:
+        try:
+            # 这个请求负责重建缓存
+            data = fetch_function()
+            redis_client.setex(key, ttl, json.dumps(data))
+            return data
+        finally:
+            # 释放锁
+            redis_client.delete(lock_key)
+    else:
+        # 另一个请求正在重建缓存
+        # 稍等片刻后重试
+        time.sleep(0.1)
+        return get_with_lock(key, fetch_function, ttl)
+
+# 使用示例
+def get_homepage_data():
+    return get_with_lock(
+        "homepage:data",
+        lambda: db.query("SELECT * FROM homepage_content"),
+        ttl=3600
+    )
+```
+
+**实际发生的事情：**
+
+- 1,000 个请求同时到达
+- 请求 #1 拿到锁
+- 请求 #2–1000 等待
+- 请求 #1 查询数据库并重建缓存
+- 请求 #1 释放锁
+- 请求 #2–1000 现在命中了新缓存
+
+**结果：** 只查了 1 次数据库，而不是 1,000 次！
+
+### 多级缓存失效
+
+真实的应用有多个缓存层。
+
+所有层都必须失效。
+
+```python
+def update_product_price(product_id: int, new_price: float):
+    """
+    让多个缓存层都失效
+    """
+    # 1. 更新数据库
+    db.execute(
+        "UPDATE products SET price = %s WHERE id = %s",
+        (new_price, product_id)
+    )
+    
+    # 2. 让 Redis（共享缓存）失效
+    redis_keys = [
+        f"product:{product_id}",
+        f"product:{product_id}:details",
+        "products:list",  # 列表缓存也要失效
+        f"category:{product.category_id}:products",  # 相关缓存
+    ]
+    
+    for key in redis_keys:
+        redis_client.delete(key)
+    
+    # 3. 向应用服务器广播失效消息（内存缓存）
+    pubsub.publish("cache:invalidate", {
+        "type": "product",
+        "id": product_id
+    })
+    
+    # 4. 清除 CDN 缓存（如果商品图片/页面被缓存了）
+    cdn.purge(f"/products/{product_id}")
+```
+
+**每台应用服务器监听失效消息：**
+
+```python
+# 在每台应用服务器上
+def handle_cache_invalidation(message):
+    if message['type'] == 'product':
+        # 清除本地内存缓存
+        app_cache.delete(f"product:{message['id']}")
+
+pubsub.subscribe("cache:invalidate", handle_cache_invalidation)
+```
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*rU2-s8AmNOXn7YKjmVdafA.png)
+
+## 第四部分：CDN 缓存 -> 边缘性能
+
+### 什么是 CDN？
+
+CDN（Content Delivery Network，内容分发网络）是一个地理上分布式部署的服务器网络，它把你的静态内容缓存到离用户更近的地方。
+
+**距离问题：**
+
+你的服务器：美国弗吉尼亚州。孟买的用户：距离 12,000 公里。
+
+**物理定律的限制：**
+
+- 光速：300,000 公里/秒
+- 理论最低延迟：40ms（单程）
+- 真实网络延迟：200–400ms（往返）
+- 加上服务器处理：总共 300–500ms
+
+**即使代码写得再完美，物理定律也会拖慢速度。**
+
+### CDN 如何解决这个问题
+
+不用 CDN 时：
+
+```text
+用户（孟买）→ 你的服务器（弗吉尼亚） → 400ms 延迟
+```
+
+用 CDN 后：
+
+```text
+用户（孟买）→ CDN 边缘节点（孟买） → 20ms 延迟
+```
+
+**魔法在于：** CDN 把你的内容缓存到全球各地的边缘节点。
+
+### 什么适合放 CDN 缓存
+
+**适合 CDN（静态内容）：**
+
+- 图片（商品图、logo、头像）
+- CSS 文件
+- JavaScript 打包文件
+- 字体（WOFF、TTF）
+- 视频
+- 静态 HTML（落地页、营销页面）
+- PDF、文档
+- 可下载的文件
+
+**不适合 CDN（动态内容）：**
+
+- API 响应（用户专属数据）
+- 个性化内容
+- 实时数据
+- 需要鉴权的接口
+- POST/PUT/DELETE 请求
+- 购物车数据
+- 用户仪表盘
+
+ ### 配置 Cloudflare（免费版）
+
+**第 1 步：注册并添加域名**
+
+```text
+1. 访问 cloudflare.com
+2. 点击 "Add a site"（添加站点）
+3. 输入你的域名：example.com
+4. 选择 Free（免费）套餐
+```
+
+**第 2 步：更新 DNS**
+
+```text
+Cloudflare 会提供 nameserver：
+- NS: aron.ns.cloudflare.com
+- NS: melissa.ns.cloudflare.com
+
+在域名注册商那里（GoDaddy、Namecheap 等）更新，
+把你的域名指向 Cloudflare 的 nameserver。
+```
+
+**第 3 步：配置缓存规则**
+
+```text
+// Cloudflare Page Rules（在控制台里配置）
+
+规则 1：缓存静态资源
+URL: example.com/static/*
+设置：
+- Cache Level: Cache Everything（全部缓存）
+- Edge Cache TTL: 1 个月
+- Browser Cache TTL: 1 周
+
+规则 2：API 绕过缓存
+URL: example.com/api/*
+设置：
+- Cache Level: Bypass（绕过）
+
+规则 3：缓存图片
+URL: example.com/images/*
+设置：
+- Cache Level: Cache Everything（全部缓存）
+- Edge Cache TTL: 1 年（图片很少变化）
+```
+
+**第 4 步：验证缓存**
+
+```bash
+# 检查响应头
+curl -I https://example.com/images/logo.png
+
+# 看这些字段：
+CF-Cache-Status: HIT  # 从缓存返回
+
+# 或者
+
+CF-Cache-Status: MISS # 首次请求，现在已被缓存
+```
+
+### CDN 缓存头
+
+**用 HTTP 头控制缓存：**
+
+```python
+# 在你的 API/Web 服务器里
+
+@app.route('/static/<path:filename>')
+
+def serve_static(filename):
+    """
+    用激进缓存策略提供静态文件
+    """
+    response = send_file(f'static/{filename}')
+    
+    # CDN 和浏览器都缓存 1 年
+    response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    
+    return response
+
+@app.route('/api/users/<user_id>')
+def get_user(user_id):
+    """
+    API 接口 - 不要缓存
+    """
+    user = db.get_user(user_id)
+    response = jsonify(user)
+    
+    # 动态内容不要缓存
+    response.headers['Cache-Control'] = 'private, no-cache, no-store, must-revalidate'
+    
+    return response
+```
+
+**Cache-Control 指令：**
+
+```text
+public           - CDN 和浏览器都可以缓存
+private          - 只有浏览器能缓存（CDN 不行）
+max-age=3600     - 缓存 1 小时
+no-cache         - 使用缓存版本前必须先重新验证
+no-store         - 完全不缓存
+immutable        - 内容永远不会变（激进缓存）
+```
+
+### CDN 缓存失效
+
+**当你更新了静态文件时：**
+
+**问题：** 旧版本在全球缓存中停留数小时/数天
+
+**解决方案：缓存击穿（Cache Busting）**
+
+**方法 1：带版本号的 URL**
+
+```html
+<!-- 旧的 -->
+<link rel="stylesheet" href="/styles.css">
+
+<!-- 新的（带版本号） -->
+<link rel="stylesheet" href="/styles.css?v=1.2.3">
+
+<!-- 或者基于哈希 -->
+<link rel="stylesheet" href="/styles.a7b3c9d.css">
+```
+
+CSS 一变，文件名/查询参数就变 → 生成新的缓存条目
+
+**方法 2：手动清除**
+
+```bash
+# Cloudflare API
+curl -X POST "https://api.cloudflare.com/client/v4/zones/{zone_id}/purge_cache" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data '{"files":["https://example.com/images/logo.png"]}'
+```
+
+**方法 3：全部清除**（核弹级选项）
+
+```text
+# Cloudflare 控制台
+Cache → Purge Everything
+```
+
+慎用——会让全球所有缓存全部未命中！
+
+### 真实的生产 CDN 指标
+
+**我们的电商网站，用 CDN 之前：**
+
+```text
+平均页面加载时间（孟买用户）：
+- HTML: 400ms
+- CSS（2 个文件）: 800ms
+- JS（5 个文件）: 2000ms
+- 图片（10 个文件）: 4000ms
+总计：7.2 秒
+
+带宽成本：$2,000/月（全部直接回源）
+服务器负载：高（要伺服所有资源）
+```
+
+**用 Cloudflare CDN 之后：**
+
+```text
+平均页面加载时间（孟买用户）：
+- HTML: 400ms（回源）
+- CSS（2 个文件）: 40ms（CDN 边缘节点）
+- JS（5 个文件）: 100ms（CDN 边缘节点）
+- 图片（10 个文件）: 200ms（CDN 边缘节点）
+总计：740ms
+
+页面加载快了 10 倍！
+带宽成本：$200/月（来自 CDN）
+服务器负载：低（只有 HTML 需要回源）
+CDN 缓存命中率：94%
+```
+
+**成本节省：**
+
+- 之前：带宽 $2,000/月
+- 之后：带宽 $200/月 + Cloudflare $0（免费版）
+- **省下：$1,800/月**
+
+### CDN 的坑
+
+**1\. 不要缓存个性化内容**
+
+```javascript
+// 错误做法 - 缓存了用户专属数据
+app.get('/dashboard', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.json({ user: req.user }); // 每个用户都不一样！
+});
+
+// 正确做法 - 个性化内容不缓存
+app.get('/dashboard', (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-cache');
+  res.json({ user: req.user });
+});
+```
+
+**2\. 缓存击穿至关重要**
+
+```html
+<!-- 错误做法 - 被缓存的 CSS 不会更新 -->
+<link rel="stylesheet" href="/styles.css">
+
+<!-- 正确做法 - 新版本 = 新缓存 -->
+<link rel="stylesheet" href="/styles.css?v=2.0.1">
+```
+
+**3\. 设置合适的 TTL**
+
+```text
+几乎不变（logo、字体）：1 年
+偶尔变化（CSS、JS）：1 周 - 1 个月
+频繁变化（HTML）：1 小时 - 1 天
+用户数据：不缓存
+```
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*HuyA5LvJja0K65GSaKBVoA.png)
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*Gy-VFt8q_u4E2hBdtvCvjA.png)
+
+## 第五部分：多层缓存架构
+
+### 完整的缓存技术栈
+
+真实的生产系统使用**多层缓存**：
+
+```text
+用户请求
+    ↓
+1. 浏览器缓存（客户端）
+    ↓（如果未命中）
+2. CDN 边缘缓存（全球）
+    ↓（如果未命中）
+3. 应用缓存（内存）
+    ↓（如果未命中）
+4. Redis 缓存（共享）
+    ↓（如果未命中）
+5. 数据库查询缓存
+    ↓（如果未命中）
+6. 数据库（事实来源）
+```
+
+每一层都比它下面的那一层快。
+
+### 第 1 层：浏览器缓存
+
+**最快的缓存**——就在用户设备上！
+
+```html
+<!-- 响应中的 HTML -->
+<link rel="stylesheet" href="/styles.css">
+
+<!-- 服务器发送的响应头 -->
+Cache-Control: public, max-age=604800
+```
+
+**用户的浏览器会缓存 1 周。**
+
+第二次加载页面时：
+
+- 连网络请求都不会发！
+- 直接读磁盘
+- 瞬间加载
+
+**适用场景：**
+
+- 静态资源（CSS、JS、图片、字体）
+- 很少变化的内容
+- 不含用户专属数据
+
+### 第 2 层：CDN 边缘缓存
+
+第四部分已讲过 -> 从地理位置最近的节点返回缓存内容。
+
+**适用场景：**
+
+- 面向全球用户的静态内容
+- 高流量网站
+- 内容分发优化
+
+### 第 3 层：应用内存缓存
+
+应用服务器**进程内的缓存**。
+
+```python
+from functools import lru_cache
+
+# Python 内置的 LRU 缓存
+@lru_cache(maxsize=1000)
+def get_config(key: str) -> str:
+    """
+    把配置缓存在内存里（不常变化）
+    """
+    return db.query("SELECT value FROM config WHERE key = %s", key)
+
+# 第一次调用：查数据库
+config = get_config("api_key")  # 50ms
+
+# 之后的调用：从内存读
+config = get_config("api_key")  # 0.001ms
+```
+
+**适用场景：**
+
+- 配置数据
+- 参考数据（国家代码、类目）
+- 很少变化的数据
+- 小数据集（MB 级，不是 GB 级）
+
+**局限性：**
+
+- 每台服务器都有自己的缓存。
+- 服务器之间不共享。
+
+### 第 4 层：Redis（共享缓存）
+
+主力干将。
+
+所有应用服务器共享。
+
+```python
+def get_user(user_id: int):
+    # 查 Redis（跨服务器共享）
+    cached = redis.get(f"user:{user_id}")
+    if cached:
+        return json.loads(cached)
+    
+    # 未命中 - 查数据库
+    user = db.get_user(user_id)
+    redis.setex(f"user:{user_id}", 300, json.dumps(user))
+    return user
+```
+
+**适用场景：**
+
+- 用户数据
+- 会话数据
+- API 响应
+- 任何偶尔会变化的数据
+
+### 第 5 层：数据库查询缓存
+
+**数据库层面的缓存**（MySQL、PostgreSQL 都内置了）。
+
+```sql
+-- MySQL 查询缓存（MySQL 8.0+ 已废弃）
+SELECT * FROM products WHERE category = 'electronics';
+```
+
+数据库在内部缓存查询结果。
+
+相同的查询直接返回缓存结果。
+
+**适用场景：**
+
+- 由数据库自动处理
+- 不是你能显式控制的
+- 大多已被应用层缓存取代
+
+### 请求瀑布（理想路径）
+
+```text
+用户请求 /api/users/123
+
+1. 查浏览器缓存 → MISS（API 数据不在客户端缓存）
+2. 请求发往服务器
+3. 查内存缓存 → MISS（用户数据会变）
+4. 查 Redis → HIT！✓
+   5ms 内返回
+总计：15ms（10ms 网络 + 5ms Redis）
+```
+
+### 请求瀑布（全部未命中）
+
+```text
+用户第一次请求 /api/users/123
+
+1. 查浏览器缓存 → MISS
+2. 请求发往服务器
+3. 查内存缓存 → MISS
+4. 查 Redis → MISS
+5. 查数据库查询缓存 → MISS
+6. 查数据库 → 600ms
+7. 存入 Redis
+8. 返回给用户
+总计：650ms（第一次）
+下一次请求：15ms（Redis 命中）
+```
+
+### 完整的生产架构
+
+```python
+class UserService:
+    def __init__(self):
+        self.memory_cache = {}  # 第 3 层：内存
+        self.redis = redis.Redis()  # 第 4 层：Redis
+        self.db = Database()  # 第 6 层：数据库
+    
+    def get_user(self, user_id: int) -> dict:
+        """
+        多层缓存查找
+        """
+        # 第 3 层：查内存缓存
+        if user_id in self.memory_cache:
+            print("Memory cache HIT")
+            return self.memory_cache[user_id]
+        
+        # 第 4 层：查 Redis
+        redis_key = f"user:{user_id}"
+        cached = self.redis.get(redis_key)
+        if cached:
+            print("Redis cache HIT")
+            user = json.loads(cached)
+            # 顺便填充内存缓存，下次更快
+            self.memory_cache[user_id] = user
+            return user
+        
+        # 第 6 层：查数据库
+        print("Database query")
+        user = self.db.query(
+            "SELECT * FROM users WHERE id = %s",
+            (user_id,)
+        )
+        
+        if user:
+            # 同时填充两层缓存
+            self.redis.setex(redis_key, 300, json.dumps(user))
+            self.memory_cache[user_id] = user
+        
+        return user
+```
+
+**性能：**
+
+- 内存命中：0.1ms
+- Redis 命中：5ms
+- 数据库查询：600ms
+
+**全部命中时快 6,000 倍！**
+
+### 跨层失效
+
+数据变化时，让**所有层**都失效：
+
+```python
+def update_user(user_id: int, data: dict):
+    """
+    更新用户并让所有缓存层失效
+    """
+    # 更新数据库
+    db.execute(
+        "UPDATE users SET name = %s WHERE id = %s",
+        (data['name'], user_id)
+    )
+    
+    # 第 4 层：让 Redis 失效
+    redis.delete(f"user:{user_id}")
+    
+    # 第 3 层：让内存缓存失效
+    if user_id in memory_cache:
+        del memory_cache[user_id]
+    
+    # 第 3b 层：向其他应用服务器广播
+    pubsub.publish("cache:invalidate", {
+        "type": "user",
+        "id": user_id
+    })
+```
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*R0d6n1zPTe3tUzfLFB64OQ.png)
+
+## 第六部分：常见的缓存错误
+
+### 错误 1：什么都缓存
+
+**问题：**
+
+```python
+# 错误做法 - 盲目缓存一切
+@cache(ttl=3600)
+def get_user_balance(user_id: int):
+    return db.query("SELECT balance FROM accounts WHERE user_id = %s")
+```
+
+**为什么不好：**
+
+- 余额变化频繁（每笔交易都变）
+- 过期的余额 = 显示错误的数字
+- 金融数据必须准确
+- 缓存失效会变成噩梦
+
+**修正：**
+
+```python
+# 正确做法 - 关键金融数据不缓存
+def get_user_balance(user_id: int):
+    # 永远从数据库查最新值
+    return db.query("SELECT balance FROM accounts WHERE user_id = %s")
+```
+
+**原则：** 以下数据不要缓存：
+
+- 变化极其频繁（每分钟多次）
+- 必须百分之百准确（金融、库存）
+- 用户专属且涉及安全（权限）
+
+### 错误 2：没有缓存失效策略
+
+**问题：**
+
+```python
+# 错误做法 - 永久缓存，没有失效计划
+redis.set(f"product:{id}", json.dumps(product))
+# 没有 TTL！永远缓存！
+```
+
+**为什么不好：**
+
+- 商品价格变了 → 缓存还显示旧价格
+- 商品下架了 → 缓存还显示有货
+- 数据越来越过期
+- 不重启就没法更新
+
+**修正：**
+
+```python
+# 正确做法 - 永远设置 TTL 并规划失效
+redis.setex(f"product:{id}", 3600, json.dumps(product))
+
+# 另外：更新时让缓存失效
+def update_product_price(product_id, new_price):
+    db.update_price(product_id, new_price)
+    redis.delete(f"product:{product_id}")  # 失效！
+```
+
+**原则：**
+
+每一个被缓存的条目都需要：
+
+- TTL（存活时间）
+- 失效策略
+- 对过期情况的监控
+
+### 错误 3：缓存大对象
+
+**问题：**
+
+```python
+# 错误做法 - 缓存带全部订单的完整用户对象
+@cache(ttl=300)
+def get_user_with_orders(user_id):
+    user = db.get_user(user_id)
+    user['orders'] = db.get_all_orders(user_id)  # 10,000 个订单！
+    return user  # 缓存了一个 50 MB 的对象
+```
+
+**为什么不好：**
+
+- 内存爆炸（1,000 个用户 = 50 GB Redis）
+- 序列化/反序列化慢
+- 网络传输开销大
+- 大部分数据根本不会被访问
+
+**修正：**
+
+```python
+# 正确做法 - 用户单独缓存，订单分页
+@cache(ttl=300)
+def get_user(user_id):
+    return db.get_user(user_id)  # 只缓存用户数据
+
+def get_user_orders(user_id, page, limit):
+    # 不缓存全部订单，按需查询
+    return db.get_orders(user_id, limit, offset=(page-1)*limit)
+```
+
+**原则：**
+
+- 缓存小的、聚焦的数据
+- 大数据集分页
+- 不要缓存整个对象图
+
+### 错误 4：缓存键冲突
+
+**问题：**
+
+```python
+# 错误做法 - 糟糕的缓存键设计
+redis.set("user", json.dumps(user))  # 哪个用户？！
+
+redis.set("123", json.dumps(product))  # 123 是什么？
+```
+
+**为什么不好：**
+
+- 键互相冲突（多个用户互相覆盖）
+- 调试噩梦
+- 没有命名空间
+
+**修正：**
+
+```python
+# 正确做法 - 描述性、带命名空间的键
+redis.set(f"user:{user_id}", json.dumps(user))
+
+redis.set(f"product:{product_id}", json.dumps(product))
+
+redis.set(f"order:{order_id}:items", json.dumps(items))
+```
+
+**原则：**
+
+使用清晰、带命名空间的键：
+
+- `{实体}:{id}` 格式
+- 结构变化时加上版本号
+- 把键模式写成文档
+
+### 错误 5：无视缓存故障
+
+**问题：**
+
+```python
+# 错误做法 - 没有错误处理
+def get_user(user_id):
+    cached = redis.get(f"user:{user_id}")  # Redis 挂了怎么办？
+    return json.loads(cached)  # 直接崩溃！
+```
+
+**为什么不好：**
+
+- Redis 宕机 = 整个应用宕机
+- 没有优雅降级
+- 用户体验差
+
+**修正：**
+
+```python
+# 正确做法 - 优雅回退
+def get_user(user_id):
+    try:
+        cached = redis.get(f"user:{user_id}")
+        if cached:
+            return json.loads(cached)
+    except redis.RedisError as e:
+        logger.error(f"Redis error: {e}")
+        # 回退到数据库（慢一点但能用）
+    
+    # 缓存未命中或出错 - 查数据库
+    return db.get_user(user_id)
+```
+
+**原则：**
+
+- 永远处理缓存故障
+- 回退到数据库
+- 缓存是优化手段，不是依赖项
+- 监控缓存健康状态
+
+### 错误 6：不监控缓存性能
+
+**问题：**
+
+- 不知道缓存命中率
+- 不知道缓存到底有没有用
+- 发现不了问题
+
+**修正：**
+
+```python
+import time
+from prometheus_client import Counter, Histogram
+
+cache_hits = Counter('cache_hits_total', 'Cache hits')
+
+cache_misses = Counter('cache_misses_total', 'Cache misses')
+
+cache_latency = Histogram('cache_latency_seconds', 'Cache operation latency')
+
+def get_user(user_id):
+    start = time.time()
+    
+    cached = redis.get(f"user:{user_id}")
+    if cached:
+        cache_hits.inc()
+        cache_latency.observe(time.time() - start)
+        return json.loads(cached)
+    
+    cache_misses.inc()
+    user = db.get_user(user_id)
+    redis.setex(f"user:{user_id}", 300, json.dumps(user))
+    cache_latency.observe(time.time() - start)
+    return user
+```
+
+**需要监控：**
+
+- 缓存命中率（应该 >80%）
+- 缓存延迟（应该 &lt;10ms）
+- 缓存内存占用
+- 缓存驱逐率
+
+## 第七部分：生产环境清单
+
+### 缓存上线前的检查项：
+
+**1\. 选择缓存对象**
+
+- \[ \] 已识别慢查询（用 EXPLAIN ANALYZE）
+- \[ \] 已测量优化前后的性能
+- \[ \] 已为每个缓存键定义 TTL
+- \[ \] 已记录哪些数据不应该缓存
+
+**2\. 失效策略**
+
+- \[ \] 已确定使用 TTL、write-through 还是 write-aside
+- \[ \] 已实现更新时的失效逻辑
+- \[ \] 已测试缓存失效是否生效
+- \[ \] 已规划缓存清除方案（必要时手动）
+
+**3\. 错误处理**
+
+- \[ \] 缓存故障时优雅回退到数据库
+- \[ \] 缓存错误有日志
+- \[ \] 缓存宕机有告警
+- \[ \] 熔断器模式（可选但推荐）
+
+**4\. 监控**
+
+- \[ \] 缓存命中率追踪
+- \[ \] 缓存未命中率追踪
+- \[ \] 缓存延迟指标
+- \[ \] 内存占用监控
+- \[ \] 驱逐率监控
+
+**5\. 键设计**
+
+- \[ \] 一致的命名规范（如 `entity:id`）
+- \[ \] 命名空间避免冲突
+- \[ \] 结构变更的版本化策略
+- \[ \] 所有键模式都有文档
+
+**6\. 容量规划**
+
+- \[ \] 已估算所需缓存大小
+- \[ \] 已规划增长空间（当前的 2–3 倍）
+- \[ \] 已配置 Redis 内存上限
+- \[ \] 已设置驱逐策略（推荐 allkeys-lru）
+
+**7\. 安全**
+
+- \[ \] 已配置 Redis 密码
+- \[ \] 已设置网络防火墙规则
+- \[ \] 不缓存敏感数据（密码、令牌）
+- \[ \] 走公网时使用加密连接（TLS）
+
+**8\. 测试**
+
+- \[ \] 已测试缓存命中返回正确数据
+- \[ \] 已测试缓存未命中回退到数据库
+- \[ \] 已测试更新时的失效逻辑
+- \[ \] 已用预期流量做负载测试
+- \[ \] 已测试 Redis 故障场景
+
+## 结语
+
+**从 800ms 到 12ms 的历程**
+
+- 我们从一个慢 API 起步。
+- 数据库是瓶颈。
+- 响应时间无法接受。
+- 我们加了缓存。
+- 不只是一层缓存，而是一套完整的多层架构：
+- 浏览器缓存负责静态资源
+- CDN 负责全球分发
+- 应用内存负责热点数据
+- Redis 负责共享状态
+- 跨所有层的智能失效机制
+
+**成果：**
+
+- 响应时间：800ms → 12ms（快 67 倍）
+- 数据库负载：降低 95%
+- 服务器成本：每月节省 $5,200
+- 用户体验：大幅提升
+
+**核心要点：**
+
+- **缓存是最大的性能倍增器** → 没有其他任何手段能如此轻松地带来 10–100 倍的提升
+- **缓存失效是关键** → 根据你的场景选对策略（TTL、write-through 或 write-aside）
+- **多层架构才是王道** → 不要依赖单一缓存；浏览器、CDN、Redis 配合使用
+- **监控一切** → 追踪命中率、延迟、内存占用
+- **优雅地处理故障** → 缓存应该是优化手段，而不是依赖项
+
+**接下来：第 3 周**
+
+下周，我们将讲：
+
+- 消息队列（Kafka、RabbitMQ）
+- 异步处理模式
+- 后台工作进程
+- 事件驱动架构
+
+我们会在缓存的基础上，构建真正可扩展的系统。
+
+**资源：**
+
+关注 90 天系统设计系列：
+
+- 第 1 周：API 与数据库设计
+- 第 2 周：缓存（本文）
+- 第 3 周：消息队列（即将推出）
+
+在 X 上联系我：\[@ [devXritesh](https://x.com/devXritesh)\]
+
+有问题？
+
+欢迎在评论区留言。
+
+每一条我都会回复。
+
+**如果觉得这篇文章有价值：**
+
+- 关注我获取第 3–12 周的内容
+- 分享给正在学习系统设计的工程师
+- 收藏以备将来参考
+
+让我们一起构建可扩展的系统……
+
+#系统设计 #缓存 #REDIS #CDN #后端开发
+
+---
+
+**转载声明**：本文系转载，作者 Ritesh Roushan，原文来源：<a href="https://devxritesh.medium.com/caching-strategies-in-production-how-we-made-our-api-67x-faster-4e514e042e0f?sk=603645eb6dcc7d014a6a22115c17136a" target="_blank" rel="noopener noreferrer">原文链接</a>。中文翻译仅供学习交流，版权归原作者所有。

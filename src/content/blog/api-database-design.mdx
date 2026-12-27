@@ -1,0 +1,1336 @@
+---
+title: "API 与数据库设计：从能跑的代码到可扩展的系统"
+date: 2026-12-27
+tags:
+  - 转载
+  - 系统设计
+  - 后端
+description: "转载 · 90 天系统设计系列第 1 周：REST API、数据库选型、索引与分页的工程基础。"
+author: "Ritesh Roushan"
+source: "https://devxritesh.medium.com/api-database-design-from-code-that-works-to-systems-that-scale-675c567c23d9"
+sourcePublished: 2026-03-21
+draft: false
+---
+
+> **转载声明**：本文系转载，作者 Ritesh Roushan，原文于 2026-03-21 发表于 Medium（<a href="https://devxritesh.medium.com/api-database-design-from-code-that-works-to-systems-that-scale-675c567c23d9" target="_blank" rel="noopener noreferrer">原文链接</a>）。中文翻译仅供学习交流，版权归原作者所有。
+
+## 90 天系统设计系列 · 第 1 周
+
+*献给那些想从"能跑的代码"进阶到"能扛住生产环境的系统"的工程师。*
+
+## 引言：开发环境与生产环境之间的鸿沟
+
+你写好了代码。
+
+它在你自己的笔记本电脑上运行正常。
+
+测试全部通过。
+
+你部署上线了。
+
+然后，生产环境给了你一记重击。
+
+突然间：
+
+- 你的 API 返回了 50MB 的数据，然后超时了
+- 数据库查询要花 3 秒而不是 3 毫秒
+- 100 个用户同时访问时服务器直接崩溃
+- 你的技术负责人问："你加索引了吗？"
+
+**你根本不知道自己需要加索引。**
+
+这就是"能跑的代码"与"可扩展的系统"之间的鸿沟。本文就是要填平这条鸿沟。
+
+在接下来的 2500 字里，
+
+我会分享那些我希望入职第一天就有人教我的基础知识：
+
+1. **REST API 设计 →** 如何构建快速、可缓存、易维护的 API
+2. **数据库选型 →** PostgreSQL vs MongoDB（以及何时用哪个）
+3. **数据库索引 →** 100 倍的性能放大器
+4. **API 响应模式 →** 分页、过滤与排序
+
+这些不是什么高深话题。
+
+它们是**基础话题**，正是它们把"只会交付功能的工程师"和"能构建系统的工程师"区分开来。
+
+开始吧。
+
+## 第 1 部分：REST API 设计原则
+
+## 基础：基于资源的设计
+
+大多数开发者是这样开始构建 API 的：
+
+```text
+POST /getUserById
+POST /createNewUser
+POST /updateUserEmail
+POST /deleteUserAccount
+```
+
+这不是 REST。
+
+这是**跑在 HTTP 之上的 RPC（远程过程调用）**。
+
+问题在于：
+
+- 每个端点都是一个自定义动作。
+- 没有一致性。
+- 没有标准。
+- 无法缓存。
+
+REST（表述性状态转移）则不同。它关注的是**资源**，而不是动作：
+
+```text
+GET    /users/{id}     # 读取一个用户
+POST   /users          # 创建一个用户
+PATCH  /users/{id}     # 更新一个用户
+DELETE /users/{id}     # 删除一个用户
+```
+
+**为什么这在生产环境中很重要：**
+
+1. **默认可缓存 →** GET 请求可以被浏览器、CDN 和反向代理缓存
+2. **可预测 →** 任何开发者都知道 GET /users/123 是干什么的
+3. **可扩展 →** 基于无状态资源，加负载均衡器易如反掌
+4. **易调试 →** HTTP 状态码能准确告诉你发生了什么
+
+### REST API 请求流程
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*FJrhhCAp5yh1gq8t4hXs6Q.png)
+
+## HTTP 方法：REST 的语言
+
+每个 HTTP 方法都有特定的语义：
+
+**GET → 获取资源**
+
+- 幂等（调用 10 次 = 调用 1 次）
+- 可缓存
+- 不需要请求体
+
+**POST → 创建新资源**
+
+- 不幂等（每次调用都会创建新资源）
+- 响应：201 Created + Location 头
+- 请求体包含资源数据
+
+**PUT → 整体替换资源**
+
+- 幂等（每次结果相同）
+- 替换所有字段
+- 当你想要完全覆盖时使用
+
+**PATCH → 部分更新资源**
+
+- 只更新特定字段
+- 比 PUT 更灵活
+- 更新操作中最常用
+
+**DELETE → 删除资源**
+
+- 幂等
+- 响应：204 No Content
+- 资源应当被删除
+
+下面是一个完整的 FastAPI 示例：
+
+```python
+from fastapi import FastAPI, HTTPException, status
+from pydantic import BaseModel
+from typing import Optional
+
+app = FastAPI()
+class User(BaseModel):
+    name: str
+    email: str
+    age: Optional[int] = None
+
+class UserUpdate(BaseModel):
+    name: Optional[str] = None
+    email: Optional[str] = None
+    age: Optional[int] = None
+
+# READ - 获取单个用户
+@app.get("/users/{user_id}")
+def get_user(user_id: int):
+    user = db.get_user(user_id)
+    if not user:
+        raise HTTPException(
+            status_code=404, 
+            detail=f"User {user_id} not found"
+        )
+    return user
+
+# CREATE - 新建用户
+@app.post("/users", status_code=status.HTTP_201_CREATED)
+def create_user(user: User):
+    # 检查邮箱是否已存在
+    if db.email_exists(user.email):
+        raise HTTPException(
+            status_code=400,
+            detail="Email already registered"
+        )
+    
+    user_id = db.create_user(user)
+    return {
+        "id": user_id,
+        "name": user.name,
+        "email": user.email,
+        "message": "User created successfully"
+    }
+
+# UPDATE - 部分更新
+@app.patch("/users/{user_id}")
+def update_user(user_id: int, user: UserUpdate):
+    if not db.user_exists(user_id):
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # 只更新提供的字段
+    db.update_user(user_id, user.dict(exclude_unset=True))
+    return {"message": "User updated successfully"}
+
+# DELETE - 删除用户
+@app.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(user_id: int):
+    if not db.user_exists(user_id):
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    db.delete_user(user_id)
+    # 204 响应没有响应体
+```
+
+## HTTP 状态码：讲好完整的故事
+
+状态码不只是一串数字。
+
+它们是你的 API 与客户端之间的**沟通协议**。
+
+**2xx → 成功类**
+
+- 200 OK — 请求成功
+- 201 Created — 资源创建成功
+- 204 No Content — 成功，但没有响应体
+
+**4xx → 客户端错误类**
+
+- 400 Bad Request — 客户端发来的数据无效
+- 401 Unauthorized — 需要身份认证
+- 403 Forbidden — 已认证但无权限
+- 404 Not Found — 资源不存在
+- 409 Conflict — 资源冲突（例如邮箱重复）
+- 422 Unprocessable Entity — 校验失败
+
+**5xx → 服务器错误类**
+
+- 500 Internal Server Error — 服务器崩溃
+- 502 Bad Gateway — 上游服务器错误
+- 503 Service Unavailable — 服务器过载
+- 504 Gateway Timeout — 上游超时
+
+**生产环境调试示例：**
+
+```python
+@app.post("/checkout")
+def checkout(order: Order):
+    try:
+        # 校验库存
+        if not inventory.check_stock(order.items):
+            raise HTTPException(
+                status_code=409,  # Conflict
+                detail="Some items are out of stock"
+            )
+        
+        # 处理支付
+        payment = payment_service.charge(order.total)
+        if payment.status == "failed":
+            raise HTTPException(
+                status_code=402,  # Payment Required
+                detail="Payment failed"
+            )
+        
+        # 创建订单
+        order_id = db.create_order(order)
+        return {"order_id": order_id, "status": "confirmed"}
+        
+    except PaymentServiceTimeout:
+        raise HTTPException(
+            status_code=504,  # Gateway Timeout
+            detail="Payment service timeout. Please try again."
+        )
+    except Exception as e:
+        # 记录日志以便调试
+        logger.error(f"Checkout failed: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail="Internal server error"
+        )
+```
+
+在生产环境排查问题时，状态码能告诉你问题**出在哪里**：
+
+- 4xx = 客户端发了错误数据
+- 5xx = 你的服务器/依赖出了故障
+
+## 无状态设计：水平扩展的关键
+
+**无状态**意味着每个请求都包含处理它所需的全部信息，服务器端不保存会话数据。
+
+**为什么这很重要：**
+
+**使用 session（有状态）：**
+
+```text
+Request 1 → 服务器 A（存了 session）
+Request 2 → 服务器 B（没有 session）→ 出错！
+```
+
+你被粘性会话（sticky session）绑死了。
+
+难以扩展。
+
+**使用 token（无状态）：**
+
+```text
+Request 1 → 服务器 A（验证 token）
+Request 2 → 服务器 B（验证 token）
+Request 3 → 服务器 C（验证 token）
+```
+
+任何服务器都能处理任何请求。
+
+轻松水平扩展。
+
+**示例 → JWT token 认证：**
+
+```python
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import jwt
+
+security = HTTPBearer()
+def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    try:
+        # 解码 JWT（不需要查数据库！）
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=["HS256"]
+        )
+        return payload["user_id"]
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+@app.get("/profile")
+def get_profile(user_id: int = Depends(verify_token)):
+    # user_id 从 token 中提取，不需要 session
+    return db.get_user(user_id)
+```
+
+**核心要点：**
+
+- 从第一天起就把 API 设计成无状态的。
+- 当你需要加第二台服务器时，未来的你会感谢现在的你。
+
+## 第 2 部分：数据库选型策略
+
+## 最重要的架构决策
+
+在 SQL 和 NoSQL 之间做选择，关键不在于哪个"更好"。
+
+而在于**让数据模型与数据库模型相匹配**。
+
+> 选错了 = 之后几个月的痛苦。
+
+让我给你看看。
+
+## 什么时候 SQL（关系型数据库）胜出
+
+**在以下情况下使用 PostgreSQL/MySQL：**
+
+1. **数据之间关系清晰**
+2. **需要 ACID 事务**
+3. **需要带 JOIN 的复杂查询**
+4. **结构化、可预测的 schema**
+
+**真实示例：电商平台**
+
+你的数据模型：
+
+- 用户下订单
+- 订单包含多个条目
+- 条目引用商品
+- 订单对应支付
+
+这天然就是**关系型**的。
+
+SQL 胜出的原因如下：
+
+```sql
+-- 一次性获取订单的全部细节
+SELECT 
+    o.id as order_id,
+    o.created_at,
+    o.total,
+    u.name as customer_name,
+    u.email as customer_email,
+    p.name as product_name,
+    oi.quantity,
+    oi.price
+FROM orders o
+JOIN users u ON o.user_id = u.id
+JOIN order_items oi ON oi.order_id = o.id
+JOIN products p ON oi.product_id = p.id
+WHERE o.id = 12345;
+```
+
+**一条查询**，
+
+你就能拿到：
+
+- 订单详情
+- 客户信息
+- 订单中所有条目
+- 每个条目对应的商品详情
+
+换成 MongoDB 试试？
+
+你需要：
+
+- 4 次单独的查询
+- 在应用代码里手动做 join
+- 50 多行代码
+- 更慢的性能
+
+### SQL 关系图
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*WrrXc6PGIRfZHceX24wLpg.png)
+
+**但最关键的部分来了 → ACID 事务：**
+
+```sql
+-- 处理支付并创建订单（原子性）
+BEGIN TRANSACTION;
+
+-- 1. 从用户账户扣款
+UPDATE accounts 
+SET balance = balance - 99.99 
+WHERE user_id = 123;
+
+-- 2. 创建支付记录
+INSERT INTO payments (user_id, amount, status)
+VALUES (123, 99.99, 'completed');
+
+-- 3. 创建订单
+INSERT INTO orders (user_id, total, status)
+VALUES (123, 99.99, 'confirmed');
+
+-- 4. 减少库存
+UPDATE products
+SET stock = stock - 1
+WHERE id = 456;
+
+-- 任何一步失败，整个事务都会回滚
+-- 订单没创建成功，用户就不会被扣款
+-- 支付失败，库存就不会减少
+COMMIT;
+```
+
+**这就是 ACID（原子性、一致性、隔离性、持久性）。**
+
+如果服务器在第 2 步和第 3 步之间崩溃了呢？
+
+数据库会**回滚一切**。
+
+用户的钱是安全的。
+
+库存是准确的。
+
+**这就是为什么银行、电商和金融科技公司都用 SQL。**
+
+## 什么时候 NoSQL（文档型数据库）胜出
+
+**在以下情况下使用 MongoDB/DynamoDB：**
+
+1. **灵活、不断演变的 schema**
+2. **高写入量（每天数百万条事件）**
+3. **简单的查询（键值查找）**
+4. **现在就需要水平扩展**
+
+**真实示例：行为日志**
+
+你在构建一个分析平台。
+
+用户每天产生数百万条事件。
+
+每种事件的结构都不同：
+
+```json
+// 页面浏览事件
+{
+  "_id": "evt_123",
+  "event_type": "page_view",
+  "user_id": 456,
+  "page": "/products/iphone",
+  "timestamp": "2026-03-20T10:30:00Z",
+  "metadata": {
+    "device": "mobile",
+    "browser": "Chrome 120",
+    "screen_size": "390x844",
+    "referrer": "google.com"
+  }
+}
+
+// 购买事件（字段完全不同！）
+{
+  "_id": "evt_124",
+  "event_type": "purchase",
+  "user_id": 456,
+  "order_id": "ord_789",
+  "amount": 999.99,
+  "items": [
+    {"product_id": 1, "name": "iPhone", "quantity": 1}
+  ],
+  "timestamp": "2026-03-20T10:35:00Z",
+  "payment": {
+    "method": "stripe",
+    "card_type": "visa"
+  }
+}
+```
+
+**在 PostgreSQL 中**，
+
+你需要：
+
+- 每种事件类型单独建表（维护噩梦）
+- 或者用 JSONB 列（能用，但会失去 SQL 的一些优势）
+- 新增事件类型时要做 schema 迁移
+
+**在 MongoDB 中**，
+
+你直接插入就行：
+
+- 不需要 schema
+- 结构灵活
+- 写入快
+- 按 event\_type 查询也很简单
+
+```javascript
+// 简单查询
+db.events.find({ user_id: 456, event_type: "purchase" })
+db.events.find({ timestamp: { $gte: "2026-03-20" } })
+db.events.countDocuments({ event_type: "page_view" })
+```
+
+## 混合方案（我们实际在用的）
+
+一个不太中听的事实：
+
+> **大多数生产系统两者都用**。
+
+电商平台的架构：
+
+```text
+┌──────────────────────────────────────┐
+│        POSTGRESQL                    │
+│      （核心业务逻辑）                  │
+├──────────────────────────────────────┤
+│ • users（需要 ACID）                  │
+│ • orders（关系至关重要）               │
+│ • payments（ACID 必不可少）            │
+│ • products（结构化数据）               │
+│ • inventory（一致性很重要）            │
+└──────────────────────────────────────┘
+```
+```text
+┌──────────────────────────────────────┐
+│         MONGODB                      │
+│      （高写入量/灵活）                  │
+├──────────────────────────────────────┤
+│ • activity_logs（每天 500 万事件）     │
+│ • product_reviews（灵活 schema）      │
+│ • user_sessions（快速写入）            │
+│ • analytics_events（无 schema）       │
+│ • search_indexes（反范式化）           │
+└──────────────────────────────────────┘
+```
+
+**代码示例 → 两者结合使用：**
+
+```python
+from sqlalchemy import create_engine
+from pymongo import MongoClient
+
+# PostgreSQL 存核心业务数据
+pg_db = create_engine("postgresql://localhost/ecommerce")
+
+# MongoDB 存事件/日志
+mongo_client = MongoClient("mongodb://localhost:27017")
+mongo_db = mongo_client["analytics"]
+@app.post("/checkout")
+def checkout(order: Order):
+
+    # PostgreSQL：关键事务
+    with pg_db.begin() as conn:
+
+        # 创建订单（必须 ACID）
+        result = conn.execute("""
+            INSERT INTO orders (user_id, total, status)
+            VALUES (:user_id, :total, 'confirmed')
+            RETURNING id
+        """, {"user_id": order.user_id, "total": order.total})
+        
+        order_id = result.fetchone()[0]
+    
+    # MongoDB：记录事件（快速、非关键）
+    mongo_db.events.insert_one({
+        "event_type": "checkout",
+        "user_id": order.user_id,
+        "order_id": order_id,
+        "timestamp": datetime.now(),
+        "metadata": {
+            "items_count": len(order.items),
+            "device": request.headers.get("User-Agent")
+        }
+    })
+    
+    return {"order_id": order_id}
+```
+
+**为什么混合方案有效：**
+
+- PostgreSQL 保证关键数据的正确性
+- MongoDB 承接高写入量，不拖慢 PostgreSQL
+- 每种数据库都在做它最擅长的事
+
+### 混合数据库架构
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*PyYwNR4yKF-765KVMM1sGg.png)
+
+## 第 3 部分：数据库索引 → 100 倍性能放大器
+
+## 问题：顺序扫描
+
+你部署了应用。
+
+100 个用户时运行得很好。
+
+然后用户涨到了 10000。
+
+突然之间，原来 50ms 的查询现在要 5 秒。
+
+**发生了什么？**
+
+我用一个真实场景来演示：
+
+```sql
+-- 你那个看起来人畜无害的查询
+SELECT * FROM users WHERE email = 'john@example.com';
+```
+
+**没有索引时**，
+
+PostgreSQL 会这样做：
+
+```text
+正在扫描 1,000,000 行……
+第 1 行：alice@example.com ≠ john@example.com
+第 2 行：bob@example.com ≠ john@example.com
+第 3 行：carol@example.com ≠ john@example.com
+……
+第 50,000 行：john@example.com ✓ 找到了！
+……但还得继续检查是否有重复……
+第 1,000,000 行：zoe@example.com ≠ john@example.com
+```
+```text
+耗时：2,000ms
+检查的行数：1,000,000
+```
+
+这叫做**顺序扫描（Sequential Scan）**。
+
+## 加入 Ritesh Roushan 的故事推送
+
+免费加入 Medium，订阅这位作者的更新。
+
+这就像为了找一句话而把整本书读一遍。
+
+## 解决方案：索引
+
+索引就像书的目录页。不用通读全书，直接跳到你需要的部分。
+
+```sql
+-- 加一行
+CREATE INDEX idx_users_email ON users(email);
+
+-- 再运行同样的查询
+SELECT * FROM users WHERE email = 'john@example.com';
+```
+
+**有索引时**，
+
+PostgreSQL 会这样做：
+
+```text
+使用 B-tree 索引 idx_users_email……
+1. 检查根节点 → "john" 在范围 [g-m] 内
+2. 进入分支节点 → 找到范围 [j-k]
+3. 进入叶子节点 → 找到精确的邮箱
+4. 跳转到第 50,000 行
+```
+```text
+耗时：5ms
+检查的节点数：约 20 个（而不是 1,000,000！）
+```
+
+**从 2,000ms 到 5ms。**
+
+**快了 400 倍。**
+
+### 索引性能对比
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*ts_PWJFR_ns2b41o-MCTmg.png)
+
+## 如何找到缺失的索引
+
+别靠猜。
+
+用 **EXPLAIN ANALYZE**：
+
+```sql
+EXPLAIN ANALYZE
+SELECT * FROM users WHERE email = 'john@example.com';
+```
+
+**没有索引时，**
+
+**你会看到：**
+
+```text
+Seq Scan on users  (cost=0.00..25000.00 rows=1 width=100) 
+                   (actual time=500.000..2000.000 rows=1 loops=1)
+  Filter: (email = 'john@example.com')
+  Rows Removed by Filter: 999999
+Planning Time: 0.500 ms
+Execution Time: 2000.000 ms
+```
+
+**红色警报：**
+
+- "Seq Scan" → 正在读取所有行
+- "Rows Removed by Filter: 999999" → 白干的活
+- "Execution Time: 2000ms" → 太慢了
+
+**有索引时，**
+
+**你会看到：**
+
+```text
+Index Scan using idx_users_email on users  
+                   (cost=0.42..8.44 rows=1 width=100)
+                   (actual time=0.050..0.055 rows=1 loops=1)
+
+  Index Cond: (email = 'john@example.com')
+
+Planning Time: 0.100 ms
+Execution Time: 0.055 ms
+```
+
+**绿色信号：**
+
+- "Index Scan" → 正在使用索引
+- "Index Cond" → 条件在索引中匹配
+- "Execution Time: 0.055ms" → 飞快！
+
+## 什么时候该加索引
+
+**给这些列加索引：**
+
+```sql
+-- 出现在 WHERE 子句中的列
+WHERE email = ?
+WHERE user_id = ?
+WHERE created_at > ?
+
+-- 出现在 ORDER BY 中的列
+ORDER BY created_at DESC
+
+-- 出现在 JOIN 条件中的列
+JOIN orders ON orders.user_id = users.id
+
+-- 外键（永远都要加）
+FOREIGN KEY (user_id) REFERENCES users(id)
+```
+
+**不要给这些加索引：**
+
+```text
+-- 你从来不查询的列
+description, biography, notes
+
+-- 区分度很低的列
+gender（只有 3 个值：M/F/其他）
+status（只有 5 个值：active/pending/suspended/deleted/archived）
+
+-- 写入频繁但很少读取的列
+last_login_at, page_view_count
+```
+
+## 索引的代价
+
+索引不是免费的。
+
+它的代价是：
+
+1. **磁盘空间** → 索引存储了列数据的副本
+2. **写入速度** → 每次 INSERT/UPDATE 都要更新索引
+3. **内存** → 索引会被加载进 RAM
+
+**示例：**
+
+```sql
+-- 没有索引
+INSERT INTO users (name, email) VALUES ('John', 'john@x.com');
+-- 耗时：5ms
+
+-- 有 5 个索引
+INSERT INTO users (name, email) VALUES ('John', 'john@x.com');
+-- 耗时：12ms（要更新 5 个索引）
+```
+
+**原则：** 给**经常读**的列加索引，而不是**经常写**的列。
+
+## 复合索引（进阶）
+
+有时候你会同时查询多个列：
+
+```sql
+SELECT * FROM orders 
+WHERE user_id = 123 
+  AND status = 'completed'
+ORDER BY created_at DESC;
+```
+
+单列索引有点用，但不够。
+
+**创建一个复合索引：**
+
+```sql
+CREATE INDEX idx_orders_user_status_created 
+ON orders(user_id, status, created_at DESC);
+```
+
+**顺序很重要！**
+
+索引是从左到右生效的：
+
+```text
+-- 这个索引：(user_id, status, created_at)
+
+-- 对以下查询效果很好：
+WHERE user_id = ?
+WHERE user_id = ? AND status = ?
+WHERE user_id = ? AND status = ? ORDER BY created_at
+
+-- 对以下查询帮助不大：
+WHERE status = ?  （跳过了第一列）
+WHERE created_at > ?  （跳过了前两列）
+```
+
+**原则：** 把选择性最高（最唯一）的列放在最前面。
+
+## 真实的生产事故复盘
+
+**背景：**
+
+- 我们的 API 开始变慢。
+- 用户在抱怨。
+- 老板很不高兴。
+
+**排查：**
+
+```sql
+-- 在日志里发现了这条慢查询
+SELECT * FROM orders 
+WHERE user_id = 123 
+ORDER BY created_at DESC 
+LIMIT 20;
+
+-- 查看执行计划
+EXPLAIN ANALYZE [上面的查询];
+-- 结果：
+-- Seq Scan on orders (cost=0..50000 rows=1000000)
+-- Execution time: 2847ms
+```
+
+**修复：**
+
+```sql
+-- 加了一个复合索引
+CREATE INDEX idx_orders_user_created 
+ON orders(user_id, created_at DESC);
+
+-- 重新运行查询
+EXPLAIN ANALYZE [查询];
+-- 结果：
+-- Index Scan using idx_orders_user_created
+-- Execution time: 15ms
+```
+
+**效果：**
+
+- 响应时间：2,847ms → 15ms（快了 189 倍）
+- 用户投诉：停止了
+- 老板的心情：恢复晴朗
+- 修复耗时：5 分钟
+
+**一个索引。**
+
+**五分钟。**
+
+**拯救了一天。**
+
+## 第 4 部分：API 响应模式
+
+## 无边界响应的灾难
+
+让我讲一个我在生产环境里亲手制造的 bug。
+
+我入职第一天。
+
+写了一个获取所有用户的端点：
+
+```python
+@app.get("/users")
+def get_users():
+    users = db.query("SELECT * FROM users")
+    return users
+```
+
+在开发环境运行得很好（10 个测试用户）。
+
+部署到生产环境（100,000 个真实用户）。
+
+**结果：**
+
+- 响应大小：45MB
+- 响应时间：38 秒
+- 移动端 App：崩溃了
+- 服务器内存：耗尽了
+- 我老板：非常不 impressed
+
+**问题所在：**
+
+- 我返回了**所有用户**。
+- 没有任何限制。
+
+## 分页：解决方案
+
+永远不要返回无边界的数据。
+
+一定要分页：
+
+```python
+from fastapi import Query
+
+@app.get("/users")
+def get_users(
+    page: int = Query(1
+),
+    limit: int = Query(20, ge=1, le=100)
+):
+    # 计算 offset
+    offset = (page - 1) * limit
+    
+    # 获取分页后的用户
+    users = db.query(
+        "SELECT * FROM users LIMIT %s OFFSET %s",
+        (limit, offset)
+    )
+    
+    # 获取总数（供 UI 使用）
+    total = db.query("SELECT COUNT(*) FROM users")[0]
+    
+    return {
+        "data": users,
+        "pagination": {
+            "page": page,
+            "limit": limit,
+            "total": total,
+            "pages": (total + limit - 1) // limit,
+            "has_next": page * limit < total,
+            "has_prev": page > 1
+        }
+    }
+```
+
+**使用方式：**
+
+```text
+GET /users?page=1&limit=20  # 返回第 1-20 个用户
+GET /users?page=2&limit=20  # 返回第 21-40 个用户
+GET /users?page=3&limit=20  # 返回第 41-60 个用户
+```
+
+**现在：**
+
+- 响应大小：2KB（从 45MB 降下来）
+- 响应时间：200ms（从 38 秒降下来）
+- 移动端 App：正常工作
+- 服务器：很开心
+- 老板：没那么恼火了
+
+### 分页流程
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*m6lEuKfq1QYsB0HnzeawSg.png)
+
+## 过滤：让用户找到他们想要的
+
+只有分页还不够。
+
+用户需要过滤：
+
+```python
+@app.get("/orders")
+def get_orders(
+    page: int = Query(1
+),
+    limit: int = Query(20, ge=1, le=100),
+    status: Optional[str] = None,
+    user_id: Optional[int] = None,
+    min_total: Optional[float] = None
+):
+    # 动态构建查询
+    query = "SELECT * FROM orders WHERE 1=1"
+    params = []
+    
+    if status:
+        query += " AND status = %s"
+        params.append(status)
+    
+    if user_id:
+        query += " AND user_id = %s"
+        params.append(user_id)
+    
+    if min_total:
+        query += " AND total >= %s"
+        params.append(min_total)
+    
+    # 加上分页
+    query += " LIMIT %s OFFSET %s"
+    params.extend([limit, (page - 1) * limit])
+    
+    orders = db.query(query, params)
+    total = db.query_count(query.replace("SELECT *", "SELECT COUNT(*)"))
+    
+    return {
+        "data": orders,
+        "pagination": {
+            "page": page,
+            "limit": limit,
+            "total": total
+        }
+    }
+```
+
+**使用方式：**
+
+```text
+GET /orders?status=completed
+GET /orders?user_id=123&status=pending
+GET /orders?min_total=100&page=2
+```
+
+## 排序：更好的用户体验
+
+用户希望可以排序：
+
+```python
+from enum import Enum
+
+class SortField(str, Enum):
+    created_at = "created_at"
+    total = "total"
+    status = "status"
+@app.get("/orders")
+def get_orders(
+    page: int = Query(1
+),
+    limit: int = Query(20, ge=1, le=100),
+    sort: SortField = SortField.created_at,
+    order: str = Query("desc", regex="^(asc|desc)$")
+):
+    # 校验并构建查询
+    order_clause = "DESC" if order == "desc" else "ASC"
+    
+    query = f"""
+        SELECT * FROM orders 
+        ORDER BY {sort.value} {order_clause}
+        LIMIT %s OFFSET %s
+    """
+    
+    orders = db.query(query, (limit, (page - 1) * limit))
+    
+    return {"data": orders, "pagination": {...}}
+```
+
+**使用方式：**
+
+```text
+GET /orders?sort=created_at&order=desc  # 最新的在前
+GET /orders?sort=total&order=asc        # 最便宜的在前
+```
+
+## 完整的生产级端点
+
+把所有内容组合起来：
+
+```python
+from fastapi import FastAPI, Query, HTTPException
+from typing import Optional
+from enum import Enum
+
+app = FastAPI()
+class OrderStatus(str, Enum):
+    pending = "pending"
+    completed = "completed"
+    cancelled = "cancelled"
+
+class SortField(str, Enum):
+    created_at = "created_at"
+    total = "total"
+
+@app.get("/orders")
+def get_orders(
+    # 分页
+    page: int = Query(1, ge=1, description="Page number"),
+    limit: int = Query(20, ge=1, le=100, description="Items per page"),
+    
+    # 过滤
+    status: Optional[OrderStatus] = None,
+    user_id: Optional[int] = None,
+    min_total: Optional[float] = None,
+    max_total: Optional[float] = None,
+    
+    # 排序
+    sort: SortField = SortField.created_at,
+    order: str = Query("desc", regex="^(asc|desc)$")
+):
+    """
+    获取订单，支持分页、过滤和排序。
+    
+    示例：GET /orders?status=completed&page=2&limit=20&sort=total&order=desc
+    """
+    # 构建查询
+    query = "SELECT * FROM orders WHERE 1=1"
+    count_query = "SELECT COUNT(*) FROM orders WHERE 1=1"
+    params = []
+    
+    # 添加过滤条件
+    if status:
+        query += " AND status = %s"
+        count_query += " AND status = %s"
+        params.append(status.value)
+    
+    if user_id:
+        query += " AND user_id = %s"
+        count_query += " AND user_id = %s"
+        params.append(user_id)
+    
+    if min_total:
+        query += " AND total >= %s"
+        count_query += " AND total >= %s"
+        params.append(min_total)
+    
+    if max_total:
+        query += " AND total <= %s"
+        count_query += " AND total <= %s"
+        params.append(max_total)
+    
+    # 添加排序
+    query += f" ORDER BY {sort.value} {order.upper()}"
+    
+    # 添加分页
+    offset = (page - 1) * limit
+    query += " LIMIT %s OFFSET %s"
+    pagination_params = params + [limit, offset]
+    
+    # 执行查询
+    try:
+        orders = db.query(query, pagination_params)
+        total = db.query(count_query, params)[0]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Database error")
+    
+    return {
+        "data": orders,
+        "pagination": {
+            "page": page,
+            "limit": limit,
+            "total": total,
+            "pages": (total + limit - 1) // limit,
+            "has_next": page * limit < total,
+            "has_prev": page > 1
+        },
+        "filters": {
+            "status": status,
+            "user_id": user_id,
+            "min_total": min_total,
+            "max_total": max_total
+        },
+        "sort": {
+            "field": sort,
+            "order": order
+        }
+    }
+```
+
+## 第 5 部分：第 1 周总结
+
+## 本周内容回顾
+
+在这 2500 字里，我们探讨了那些区分"能跑的代码"与"可扩展的系统"的基础知识：
+
+**1. REST API 设计**
+
+- 基于资源的 URL（`/users/{id}`）
+- HTTP 方法语义（GET、POST、PATCH、DELETE）
+- 表意清晰的状态码
+- 面向水平扩展的无状态设计
+
+**2. 数据库选型**
+
+- SQL（PostgreSQL）适合结构化数据、ACID、关系
+- NoSQL（MongoDB）适合灵活 schema、高写入量
+- 生产系统中的混合方案
+- 来自电商的真实案例
+
+**3. 数据库索引**
+
+- 顺序扫描 vs 索引扫描（400 倍的性能差距）
+- 什么时候加索引（WHERE、ORDER BY、JOIN）
+- 用 EXPLAIN ANALYZE 找缺失的索引
+- 权衡（读更快，写更慢）
+
+**4. API 响应模式**
+
+- 分页（永远不要返回无边界数据）
+- 过滤（帮用户找到他们想要的）
+- 排序（更好的用户体验）
+- 完整的生产级实现
+
+## 打好地基
+
+这些不是什么高深话题。
+
+它们是**基础话题**。
+
+没有它们，你也能做功能。
+
+但没有它们，你无法扩展。
+
+**这个模式会不断重复：**
+
+- 好的 API → 支撑缓存（第 2 周）
+- 好的数据库 → 支撑扩展（第 4 周）
+- 好的响应 → 支撑性能（第 5 周）
+
+## 要避开的常见错误
+
+这些坑我都踩过。你不必再踩：
+
+- **不做分页就返回所有记录**（我第一个生产应用就是这么崩的）
+- **因为"MongoDB 很潮"就选它**（花了 3 周时间迁移回 PostgreSQL）
+- **从来不跑 EXPLAIN ANALYZE**（错失了 100 倍的性能提升）
+- **无视 HTTP 状态码**（让调试变得不可能）
+
+## 下周预告：缓存与性能
+
+**第 2 周预览：**
+
+- Redis 缓存基础
+- 缓存失效策略（那个经典的难题）
+- CDN 与边缘缓存
+- 索引之外的查询优化
+- 缓存击穿与惊群效应
+
+**我会讲到：**
+
+- 什么时候该缓存（以及什么时候不该）
+- Cache-aside vs write-through 模式
+- 真实的生产缓存架构
+- 我们如何把数据库负载降低了 80%
+
+## 结语
+
+第 1 周完成。
+
+你已经有了地基。
+
+但知道还不够。
+
+**动手去做才算数。**
+
+**你的作业：**
+
+1. **审查你的 API** → 有没有在某个地方返回无边界数据？
+2. **检查你的查询** → 对你最慢的端点跑一跑 EXPLAIN ANALYZE
+3. **重新审视你的数据库选型** → 你是不是在应用代码里硬扛着各种关系？
+4. **加上分页** → 如果还没加的话
+
+**持续关注：**
+
+这是一个 90 天系列的第 1 周。
+
+每周我会覆盖：
+
+- 分布式系统
+- 缓存策略
+- 消息队列
+- 微服务
+- AI 基础设施
+- 生产环境模式
+
+在 X 上关注 @[devXritesh](https://x.com/devXritesh)，获取：
+
+- 每天的系统设计帖子
+- 每周的深度剖析长文
+- 真实的生产故事
+- 代码示例
+
+**资源将在这里分享并持续更新：**
+
+- GitHub 仓库（接下来几周上线）
+
+**有问题？**
+
+留在评论区吧。
+
+每一条我都会看、都会回复。
+
+如果你觉得这篇文章有价值：
+
+- 分享给正在学习的工程师
+- 收藏起来当参考
+- 关注第 2–12 周
+
+让我们构建能扩展的系统，而不仅仅是能跑的代码。
+
+第 2 周见。
+
+**关于我：**
+
+我是 Ritesh（@devXritesh），一名后端工程师——这些教训我都是用最痛苦的方式学来的 → 搞崩生产环境、凌晨 3 点排查 bug、慌乱中迁移数据库。
+
+现在我把这 90 天从后端基础到 AI 基础设施的旅程记录下来，这样你就不用重蹈我的覆辙了。
+
+在 X/Twitter 上关注我：@[devxritesh](https://x.com/devXritesh)
+
+#SystemDesign #BackendEngineering #Database #PostgreSQL #APIDesign
+
+---
+
+**转载声明**：本文系转载，作者 Ritesh Roushan，原文来源：<a href="https://devxritesh.medium.com/api-database-design-from-code-that-works-to-systems-that-scale-675c567c23d9" target="_blank" rel="noopener noreferrer">原文链接</a>。中文翻译仅供学习交流，版权归原作者所有。
