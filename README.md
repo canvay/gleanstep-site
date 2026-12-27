@@ -20,7 +20,7 @@
 | --- | --- |
 | `pnpm dev` | 本地开发(`localhost:4321/gleanstep-site/`,含 base 前缀) |
 | `pnpm build` | 构建到 `./dist/` |
-| `pnpm test` | 单元测试(`tests/`,覆盖博客 schema、数据层与展示纯逻辑) + 产物验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;覆盖 Issue #4/#5/#6/#16/#18、左栏字号方案 B / 印章 S2、顶栏靠右、缩放提示、底2 页脚、草稿不泄漏与内页无 InkCanvas 的 `dist/` 产物检查,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
+| `pnpm test` | 单元测试(`tests/`,覆盖博客 schema、数据层与展示纯逻辑) + 产物验收自检(`scripts/check-home-acceptance.mjs`,需先 `pnpm build`;覆盖 Issue #4/#5/#6/#16/#18/#24、左栏字号方案 B / 印章 S2、顶栏吸顶与靠右、两篇转载文章入库/排序/归档/来源链接、缩放提示、底2 页脚、草稿不泄漏与内页无 InkCanvas 的 `dist/` 产物检查,本机有 Python fontTools/brotli 时还会校验字体字形覆盖) |
 | `pnpm test:unit` | 仅跑 `tests/` 下的 Node 内置测试(无需先构建,直接验证博客 schema、数据层与展示纯逻辑) |
 | `pnpm preview` | 本地预览构建产物(同样带 base 前缀) |
 
@@ -35,7 +35,7 @@
 ```text
 src/
   content.config.ts  Content Collections 定义(blog 集合,loader + schema)
-  content/blog/      博客文章目录(gleanstep-origin.mdx: 首篇《Gleanstep 缘起》,已公开,无 draft)
+  content/blog/      博客文章目录(gleanstep-origin.mdx: 首篇《Gleanstep 缘起》;api-database-design.mdx: 第二篇转载《API 与数据库设计》;caching-strategies-in-production.mdx: 第三篇转载《生产环境缓存策略》)
   pages/        路由:index(首页)/ blog/index(列表+页内标签筛选+年份归档)/ blog/[...slug](文章详情)/ rss.xml(全文 RSS)/ tools / about
   components/   SiteHeader(全站通栏顶栏)/ SiteFooter(底2 页脚落款)/ InkCanvas(水墨 Canvas,仅首页)/ ImmortalDiorama(右栏 diorama 与淡墨 HUD)/ SealLink(印章入口)/ ThemeToggle(明暗切换)
   layouts/      BaseLayout(meta、全站顶栏、明暗切换、底2 页脚)/ BlogLayout(博客内页壳,沿用 BaseLayout 且不铺 InkCanvas)
@@ -45,7 +45,7 @@ src/
   assets/fonts/ 霞鹜文楷子集化 woff2 + OFL.txt
 public/logos/   站点 logo(SVG)
 scripts/        check-home-acceptance.mjs(首页与全站基座验收自检)
-tests/          blog-schema / blog-data / blog-loader / blog-content / blog-view 单元测试(node --test)
+tests/          blog-schema / blog-data / blog-loader / blog-content / blog-view / issue24-reprints 单元测试(node --test)
 design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照,不参与构建)
 ```
 
@@ -61,7 +61,7 @@ design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照
 - 暗色模式:「夜行山色」,手动切换 + 跟随系统;diorama 昼夜通过 `html.dark` 联动,不设独立昼夜按钮
 - 首页左栏字号(方案 B):站名「拾阶」`clamp(58px, 5.8vw, 84px)`(1440px 实得 84px)、`letter-spacing: 0.12em`、`line-height: 1.06`,tagline `clamp(16px, 1.35vw, 19px)`、`letter-spacing: 0.18em`、`line-height: 1.45`,均保持 Regular 400;站名↔tagline 28px、站名↔印章 24px、tagline 微下沉 `0.35em`;移动端 `<768px` 用 `h1 clamp(48px, 12vw, 58px)`、tagline 16px、栏间距 20px
 - 印章入口(印章 S2):`SealLink.astro` 内纯 CSS + 内联 SVG 实现 48×48px(移动端 44×44px)朱砂实底微残白文方印,常驻微倾斜 `-4°`,1px 反白细内框 + 克制飞白与 `feTurbulence` 纸纹(约 6%–10%);印文四字「拾阶之印」按 2×2 自右向左竖读(右上拾、右下阶、左上之、左下印,16px),亮态朱砂 `#B63B2C` / 米白 `#F6F2EA`,暗态 `#C94D3D` / `#F0E8DC`;无圆角、无 `box-shadow`、无外层硬边框,悬停在倾斜基础上落印 `translateY(1px) scale(0.96)` 并支持 `prefers-reduced-motion`;SVG 设 `aria-hidden="true"`,链接保留 `aria-label`
-- 顶栏:logo 左,「博客 / 工具 / 关于」＋ GitHub / ThemeToggle 收拢靠右,操作区前加极淡分隔线
+- 顶栏:logo 左,「博客 / 工具 / 关于」＋ GitHub / ThemeToggle 收拢靠右,操作区前加极淡分隔线;全站顶栏始终吸顶(`position: sticky; top: 0`),保留文档流占位不遮挡首屏正文,滚动时以 `--color-bg` 88% 底 + `backdrop-filter: blur(12px)` 毛玻璃托住可读性,亮/暗双态自适应;正文 h2/h3 与列表页年份锚点均留出基于 `--header-height` 的 `scroll-margin-top` 补偿(本次未加顶栏「首页」项,现有详情页目录保持文档流内静态块)
 - 首页右栏 diorama:透明透出全屏 InkCanvas,无硬边框/圆角/投影;淡墨 HUD 仅保留加速/暂停并落右下角,支持拖拽轻转视角;画布内滚轮/双指缩放 0.7×–1.6×(到达边界后放行页面滚动),HUD 上方常驻淡墨操作提示(桌面「拖拽旋转 · 滚轮缩放」/移动「单指旋转 · 双指缩放」),首次拖拽或滚轮交互后淡出至 0.35(0.45s 过渡,`prefers-reduced-motion` 兼容)
 - 底部小字(底2):左「© 2026 拾阶」/ 右「慢笔记事，不问归期」,11.5px,上方 8% 透明 1px 细线,移动端居中叠两行,不放邮箱(不恢复 `<footer>`)
 - 移动端与减动效:上下堆叠(先 42vh 紧凑 diorama,后竖排站名/tagline 与入口),HUD 收敛为右下 11px 小胶囊,允许单指拖拽旋转;移动端与 `prefers-reduced-motion` 下直接落山脚草地起步、`fade=1` 静帧终态,少年保持 `hero.scale = 0.40`(见 Issue #6)
@@ -73,5 +73,6 @@ design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照
 - 分发:`src/pages/rss.xml.ts` 用 `@astrojs/rss` + Astro Container 渲染 `.md`/`.mdx` 全文写入 `content:encoded`(条目仅非草稿,绝对链接带 `/gleanstep-site` 前缀,`description` 优先 frontmatter 否则首段);`@astrojs/sitemap` 生成的 `sitemap-index.xml` / `sitemap-0.xml` 已自带 base 前缀,仅包含构建出的非草稿页面(草稿不生成静态页故不出现),无需额外 `serialize`
 - 内页沿用全站基座:`BaseLayout` 统一渲染 `SiteHeader`、霞鹜文楷、亮暗双态与 `SiteFooter`(底2 落款,无邮箱);博客内页(列表/归档/详情)使用 `BlogLayout`(内含 `<main data-blog-main>`,不铺 `InkCanvas`),占位页(博客/工具/关于)同样不铺 `InkCanvas`
 - 首篇《Gleanstep 缘起》(`src/content/blog/gleanstep-origin.mdx`):已公开(无 `draft`;纯「缘起」叙事、不配图、无 h1,标题由详情页模板渲染);验收检查会扫描 `src/content/blog/` 中 `draft: true` 的文章并确认其 slug/标题/导语不出现在 `dist/`(列表、归档、详情、RSS、sitemap 与静态产物),该规则对以后新增的草稿仍适用
+- 第二、三篇转载文章(`api-database-design.mdx` 本站日期 2026-12-27、`caching-strategies-in-production.mdx` 本站日期 2026-12-28;作者 Ritesh Roushan,来源为 Obsidian Clippings 剪藏):`draft: false`,标签含「转载」,frontmatter 额外保留 `author` / `source` / `sourcePublished` 作来源信息(不参与排序,不改 blog schema);正文开头与结尾均有转载声明与可点击原文链接(新窗口 + `noopener noreferrer`);列表页按既有 `date` 倒序展示为「第三篇 → 第二篇 → 首篇」,转载条目额外渲染「转载」标注与「原文来源」链接(`extractOriginalSourceUrl` 从正文转载声明的原文链接提取,仅对 `转载` 标签条目生效),标签筛选「转载」可筛出两篇;原剪藏仅做必要的渲染兼容处理(代码块语言、`<span>@</span>` 避免正文邮箱生成 `mailto:` 自动链接、`&lt;10ms` 转义、修正第二篇被误包进代码围栏的标题),并已同步重新子集化 `lxgw-wenkai-subset.woff2` 覆盖新增正文用字
 - `astro.config.mjs`:保留 `site: https://canvay.github.io` 与 `base: /gleanstep-site`;接入 `mdx()` 与 `sitemap()`,Shiki 配置 `themes: { light: 'github-light', dark: 'github-dark' }`、`defaultColor: false`;新增博客界面文案/文章内容后若 `pnpm test` 提示 woff2 缺字,需用完整霞鹜文楷 v1.530(`LXGWWenKai-Regular.ttf`)重新子集化 `src/assets/fonts/lxgw-wenkai-subset.woff2`:`pyftsubset --flavor=woff2 --layout-features='*'`,字符集在原有子集基础上并入构建 HTML 文本、站点固定文案与 `src/content/blog/` 文章字符(验收检查的字体覆盖也会校验文章源文件字符)
 - 提交规范:feat / fix / content / style / docs 前缀

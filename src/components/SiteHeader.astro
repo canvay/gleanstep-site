@@ -71,7 +71,9 @@ const navItems = [
 
 <style>
   .site-header {
-    position: relative;
+    /* 始终吸顶：sticky 保留原占位不遮挡首屏正文；滚动时以主题底色 + 毛玻璃托住可读性 */
+    position: sticky;
+    top: 0;
     z-index: 20;
     display: grid;
     grid-template-columns: auto 1fr auto;
@@ -81,7 +83,9 @@ const navItems = [
     height: var(--header-height);
     padding: 0 var(--page-gutter);
     border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 12%, transparent);
-    background: transparent;
+    background-color: color-mix(in srgb, var(--color-bg) 88%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
   }
 
   .brand-logo {

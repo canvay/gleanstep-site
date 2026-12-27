@@ -203,6 +203,106 @@ check('草稿文章不泄漏到列表/详情/归档/RSS/sitemap/静态产物', (
   }
 });
 
+// ---------- issue #24：第二、三篇转载文章 ----------
+const REPRINTS = [
+  {
+    slug: 'api-database-design',
+    title: 'API 与数据库设计：从能跑的代码到可扩展的系统',
+    date: '2026-12-27',
+    author: 'Ritesh Roushan',
+    source:
+      'https://devxritesh.medium.com/api-database-design-from-code-that-works-to-systems-that-scale-675c567c23d9',
+  },
+  {
+    slug: 'caching-strategies-in-production',
+    title: '生产环境缓存策略：我们如何让 API 快了 67 倍',
+    date: '2026-12-28',
+    author: 'Ritesh Roushan',
+    source:
+      'https://devxritesh.medium.com/caching-strategies-in-production-how-we-made-our-api-67x-faster-4e514e042e0f?sk=603645eb6dcc7d014a6a22115c17136a',
+  },
+];
+const listHtml = htmlByFile.get(join(dist, 'blog/index.html')) ?? '';
+const rssXml = existsSync(join(dist, 'rss.xml')) ? readFileSync(join(dist, 'rss.xml'), 'utf8') : '';
+const sitemapXml = walk(dist, '.xml')
+  .filter((file) => /sitemap.*\.xml$/.test(file))
+  .map((file) => readFileSync(file, 'utf8'))
+  .join('\n');
+const listItems = [...listHtml.matchAll(/<li\b[^>]*data-post-item[^>]*>[\s\S]*?<\/li>/g)].map((m) => m[0]);
+const itemForSlug = (slug) =>
+  listItems.find((item) => item.includes(`href="/gleanstep-site/blog/${slug}/"`)) ?? '';
+
+check('两篇转载文章均非 draft，且进入列表/2026 归档/详情/RSS/sitemap', () => {
+  for (const reprint of REPRINTS) {
+    const file = contentFiles.find((f) => toPosixPath(f).endsWith(`/${reprint.slug}.mdx`));
+    if (!file) throw new Error(`缺少文章源文件 ${reprint.slug}.mdx`);
+    const source = contentSources.get(file);
+    if (isDraftSource(source)) throw new Error(`${reprint.slug} 不应是 draft`);
+    if (!getBlogTags(source).includes('转载')) throw new Error(`${reprint.slug} 标签应含「转载」`);
+
+    const detailPath = join(dist, 'blog', reprint.slug, 'index.html');
+    const detail = htmlByFile.get(detailPath) ?? '';
+    if (!detail) throw new Error(`缺少详情页 dist/blog/${reprint.slug}/index.html`);
+    if (!detail.includes(reprint.title)) throw new Error(`${reprint.slug} 详情页缺少标题`);
+    if (!detail.includes(`datetime="${reprint.date}"`)) throw new Error(`${reprint.slug} 详情页日期不符`);
+
+    if (!listHtml.includes(reprint.title)) throw new Error(`列表页缺少《${reprint.title}》`);
+    if (!itemForSlug(reprint.slug)) throw new Error(`列表页缺少 ${reprint.slug} 条目`);
+
+    if (!new RegExp(`<section[^>]*id="y-2026"[^>]*>`).test(listHtml)) throw new Error('缺少 2026 年份归档');
+    if (!listHtml.includes('共 3 篇')) throw new Error('列表页总数应为 3 篇');
+
+    if (!rssXml.includes(reprint.title) || !rssXml.includes(`/gleanstep-site/blog/${reprint.slug}/`)) {
+      throw new Error(`RSS 未包含 ${reprint.slug}`);
+    }
+    if (!sitemapXml.includes(`/gleanstep-site/blog/${reprint.slug}/`)) {
+      throw new Error(`sitemap 未包含 ${reprint.slug}`);
+    }
+  }
+});
+
+check('列表页按时间倒序展示：第三篇 → 第二篇 → 首篇，且「转载」标签可筛出两篇', () => {
+  const order = [REPRINTS[1].title, REPRINTS[0].title, 'Gleanstep 缘起'].map((t) => listHtml.indexOf(t));
+  if (order.some((idx) => idx === -1)) throw new Error('列表页缺少某篇文章标题');
+  if (!(order[0] < order[1] && order[1] < order[2])) {
+    throw new Error(`列表页顺序应为 第三篇→第二篇→首篇，实际位置 ${order.join(', ')}`);
+  }
+  if (!/<button\b[^>]*data-filter-tag="转载"[^>]*>转载<\/button>/.test(listHtml)) {
+    throw new Error('列表页标签筛选缺少「转载」按钮');
+  }
+  for (const reprint of REPRINTS) {
+    const item = itemForSlug(reprint.slug);
+    if (!/data-tags="[^"]*转载/.test(item) && !/data-tags="[^"]*&quot;转载&quot;/.test(item)) {
+      throw new Error(`${reprint.slug} 列表条目的 data-tags 不含「转载」`);
+    }
+    if (!item.includes('data-post-reprint')) throw new Error(`${reprint.slug} 列表条目缺少转载标注/来源链接`);
+  }
+  if (!listHtml.includes('data-filter-tag="随笔"')) throw new Error('首篇「随笔」标签筛选不应受影响');
+});
+
+check('列表页与详情页均可见「转载」标注与原文来源链接（可点击、新窗口）', () => {
+  for (const reprint of REPRINTS) {
+    const linkRe = new RegExp(
+      `<a\\b[^>]*href="${reprint.source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>`,
+    );
+    const detail = htmlByFile.get(join(dist, 'blog', reprint.slug, 'index.html')) ?? '';
+    if (!linkRe.test(detail)) throw new Error(`${reprint.slug} 详情页缺少原文来源链接`);
+    if (!detail.includes('转载声明') || !detail.includes(reprint.author)) {
+      throw new Error(`${reprint.slug} 详情页缺少转载声明/作者`);
+    }
+    if (!detail.includes('#转载')) throw new Error(`${reprint.slug} 详情页缺少 #转载 标签`);
+
+    const item = itemForSlug(reprint.slug);
+    if (!item.includes('>转载<')) throw new Error(`${reprint.slug} 列表条目缺少「转载」标注`);
+    if (!linkRe.test(item)) throw new Error(`${reprint.slug} 列表条目缺少原文来源链接`);
+    if (!item.includes('原文来源')) throw new Error(`${reprint.slug} 列表条目来源链接文案不清晰`);
+
+    if (!rssXml.includes(reprint.source) || !rssXml.includes('转载声明')) {
+      throw new Error(`RSS 未包含 ${reprint.slug} 的转载声明/原文来源链接`);
+    }
+  }
+});
+
 // ---------- 通栏顶栏（全站统一） ----------
 check('全站均有通栏顶栏且包含 logo/导航/GitHub/ThemeToggle', () => {
   for (const [file, html] of htmlByFile) {
@@ -250,6 +350,53 @@ check('顶栏高度令牌：桌面 56–64px，移动端 48–52px', () => {
 
 check('顶栏为通栏（header 宽 100%）', () => {
   if (!/\.site-header[^{}]*\{[^}]*width:\s*100%/.test(cssAll)) throw new Error('顶栏缺少 width:100%');
+});
+
+// ---------- issue #24：全站顶栏始终吸顶 ----------
+check('顶栏始终吸顶（sticky / top:0 / 不透明毛玻璃底）且祖先无 overflow 失效', () => {
+  const rule = ruleBodies('.site-header').join(' ');
+  if (!/position:\s*sticky/.test(rule)) throw new Error('顶栏缺少 position: sticky');
+  if (!/top:\s*0(?:px)?(?:\s|;|$)/.test(rule)) throw new Error('顶栏缺少 top: 0');
+  if (/background(?:-color)?:\s*transparent/.test(rule)) {
+    throw new Error('吸顶顶栏背景不能透明（会与滚动正文重叠）');
+  }
+  if (!/background(?:-color)?:\s*(?:color-mix\(|var\(--color-bg\))/.test(rule)) {
+    throw new Error('吸顶顶栏背景应使用 --color-bg 令牌（亮/暗双态自适应）');
+  }
+  if (!/backdrop-filter:\s*blur\(/.test(rule)) throw new Error('吸顶顶栏缺少毛玻璃 backdrop-filter');
+  if (!/border-bottom:\s*1px solid/.test(rule)) throw new Error('吸顶顶栏缺少分隔线');
+  for (const [file, html] of htmlByFile) {
+    if (!/<body\b[^>]*>\s*<header\b[^>]*data-site-header/.test(html)) {
+      throw new Error(`${relative(dist, file)} 顶栏不是 body 直接子元素（sticky 可能失效）`);
+    }
+  }
+  for (const selector of ['body', 'html']) {
+    const bodyRule = ruleBodies(selector).join(' ');
+    if (/overflow(?:-[xy])?:\s*(?:hidden|auto|scroll)/.test(bodyRule)) {
+      throw new Error(`${selector} 存在 overflow: hidden/auto/scroll，会令顶栏 sticky 失效`);
+    }
+  }
+});
+
+check('顶栏吸顶不遮挡锚点：列表页年份锚点与正文标题均留出顶栏高度补偿', () => {
+  const yearGroup = ruleBodies('.year-group').join(' ');
+  if (!/scroll-margin-top:\s*calc\(var\(--header-height\)/.test(yearGroup)) {
+    throw new Error('列表页 .year-group 缺少基于 --header-height 的 scroll-margin-top');
+  }
+  const h2 = cssAll.match(/\.article-content[^{}]*\bh2\b[^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/scroll-margin-top:\s*calc\(var\(--header-height\)/.test(h2)) {
+    throw new Error('文章 h2 缺少 sticky 顶栏锚点补偿');
+  }
+});
+
+check('顶栏栏目与元素保持既有口径（不加「首页」项）', () => {
+  if (/<a\b[^>]*>\s*首页\s*<\/a>/.test(homeHeader)) {
+    throw new Error('本次不应在顶栏新增「首页」项');
+  }
+  const labels = [...homeHeader.matchAll(/<a\b[^>]*class="nav-link"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => stripTags(m[1]));
+  if (labels.join('/') !== '博客/工具/关于') {
+    throw new Error(`顶栏栏目应仍为 博客/工具/关于，实际：${labels.join('/')}`);
+  }
 });
 
 check('骨架留白令牌 --page-gutter: clamp(48px, 6vw, 96px)', () => {
