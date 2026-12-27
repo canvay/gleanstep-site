@@ -91,36 +91,22 @@ const attr = (tag, name) => {
 const stripTags = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const ruleBodies = (selector, source = cssAll) =>
   [...source.matchAll(new RegExp(`${selector}\\[[^\\]]*\\]\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]);
-const mobileCss = [...cssAll.matchAll(/@media\s*\((?:max-width:\s*767px|width\s*<=\s*767px)\)\s*\{/g)]
-  .map((m) => {
-    let depth = 1, i = m.index + m[0].length;
-    for (; i < cssAll.length && depth > 0; i++) {
-      if (cssAll[i] === '{') depth++;
-      else if (cssAll[i] === '}') depth--;
-    }
-    return cssAll.slice(m.index + m[0].length, i - 1);
-  })
-  .join('\n');
-const reducedMotionCss = [...cssAll.matchAll(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{/g)]
-  .map((m) => {
-    let depth = 1, i = m.index + m[0].length;
-    for (; i < cssAll.length && depth > 0; i++) {
-      if (cssAll[i] === '{') depth++;
-      else if (cssAll[i] === '}') depth--;
-    }
-    return cssAll.slice(m.index + m[0].length, i - 1);
-  })
-  .join('\n');
-const desktopTocCss = [...cssAll.matchAll(/@media\s*\((?:min-width:\s*1024px|width\s*>=\s*1024px)\)\s*\{/g)]
-  .map((m) => {
-    let depth = 1, i = m.index + m[0].length;
-    for (; i < cssAll.length && depth > 0; i++) {
-      if (cssAll[i] === '{') depth++;
-      else if (cssAll[i] === '}') depth--;
-    }
-    return cssAll.slice(m.index + m[0].length, i - 1);
-  })
-  .join('\n');
+const braceBlock = (source, braceIndex) => {
+  let depth = 1;
+  let i = braceIndex + 1;
+  for (; i < source.length && depth > 0; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}') depth--;
+  }
+  return { body: source.slice(braceIndex + 1, i - 1), end: i };
+};
+const extractAtMedia = (pattern) =>
+  [...cssAll.matchAll(pattern)]
+    .map((m) => braceBlock(cssAll, m.index + m[0].length - 1).body)
+    .join('\n');
+const mobileCss = extractAtMedia(/@media\s*\((?:max-width:\s*767px|width\s*<=\s*767px)\)\s*\{/g);
+const reducedMotionCss = extractAtMedia(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{/g);
+const desktopTocCss = extractAtMedia(/@media\s*\((?:min-width:\s*1024px|width\s*>=\s*1024px)\)\s*\{/g);
 const stripAtMedia = (source) => {
   let out = '';
   let i = 0;
@@ -133,13 +119,7 @@ const stripAtMedia = (source) => {
     out += source.slice(i, idx);
     const brace = source.indexOf('{', idx);
     if (brace === -1) break;
-    let depth = 1;
-    let j = brace + 1;
-    for (; j < source.length && depth > 0; j++) {
-      if (source[j] === '{') depth++;
-      else if (source[j] === '}') depth--;
-    }
-    i = j;
+    i = braceBlock(source, brace).end;
   }
   return out;
 };
@@ -528,7 +508,9 @@ check('详情页目录桌面右侧栏 sticky + 长目录可滚动，移动端折
   const mobileBase = ruleBodies('.article-toc-mobile', baseCssAll).join(' ');
   if (/display:\s*none/.test(mobileBase)) throw new Error('基础样式不应隐藏移动端折叠目录');
 
-  const shell = ruleBodies('.post-shell', desktopTocCss).join(' ');
+  const shell = [...desktopTocCss.matchAll(/\.post-shell\[[^\]]*\]\.has-toc\s*\{([^}]*)\}/g)]
+    .map((m) => m[1])
+    .join(' ');
   if (!/display:\s*grid/.test(shell)) throw new Error('桌面详情页应为 grid 两栏布局');
   if (!/grid-template-columns:\s*minmax\(0,\s*760px\)\s+240px/.test(shell)) {
     throw new Error('桌面两栏应为正文列 + 240px 右侧目录栏');

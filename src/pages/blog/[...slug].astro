@@ -44,7 +44,7 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
 ---
 
 <BlogLayout title={`${post.data.title} —— 拾阶 Gleanstep`} description={metaDescription}>
-  <div class="post-shell" data-post-shell>
+  <div class:list={['post-shell', toc.length > 0 && 'has-toc']} data-post-shell>
     <article class="post-article" data-post-article data-slug={post.id}>
       <header class="article-header">
         <a class="article-back" href={`${BASE}blog/`}>← 博客</a>
@@ -509,7 +509,7 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
   }
 
   @media (min-width: 1024px) {
-    .post-shell {
+    .post-shell.has-toc {
       display: grid;
       grid-template-columns: minmax(0, 760px) 240px;
       justify-content: center;
@@ -517,7 +517,7 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
       gap: 40px;
     }
 
-    .post-article {
+    .post-shell.has-toc .post-article {
       max-width: none;
       margin: 0;
     }
@@ -531,6 +531,7 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
       position: sticky;
       top: calc(var(--header-height) + 24px);
       align-self: start;
+      max-height: calc(100vh - var(--header-height) - 48px);
       max-height: calc(100dvh - var(--header-height) - 48px);
       overflow-y: auto;
       overscroll-behavior: contain;

@@ -10,14 +10,14 @@ import { BASE } from '../lib/base';
 const baseNoSlash = BASE.replace(/\/+$/, '');
 const pathname = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const current = pathname.startsWith(baseNoSlash) ? pathname.slice(baseNoSlash.length) || '/' : pathname;
-const isCurrent = (match: string) =>
-  match === '/' ? current === '/' : current === match || current.startsWith(`${match}/`);
+const isCurrent = (match: string, exact: boolean) =>
+  exact ? current === match : current === match || current.startsWith(`${match}/`);
 
 const navItems = [
-  { label: '首页', href: BASE, match: '/' },
-  { label: '博客', href: `${BASE}blog/`, match: '/blog' },
-  { label: '工具', href: `${BASE}tools/`, match: '/tools' },
-  { label: '关于', href: `${BASE}about/`, match: '/about' },
+  { label: '首页', href: BASE, match: '/', exact: true },
+  { label: '博客', href: `${BASE}blog/`, match: '/blog', exact: false },
+  { label: '工具', href: `${BASE}tools/`, match: '/tools', exact: false },
+  { label: '关于', href: `${BASE}about/`, match: '/about', exact: false },
 ];
 ---
 
@@ -46,7 +46,7 @@ const navItems = [
         <a
           href={item.href}
           class="nav-link"
-          aria-current={isCurrent(item.match) ? 'page' : undefined}
+          aria-current={isCurrent(item.match, item.exact) ? 'page' : undefined}
         >
           {item.label}
         </a>
