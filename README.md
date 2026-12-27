@@ -45,7 +45,7 @@ src/
   assets/fonts/ 霞鹜文楷子集化 woff2 + OFL.txt
 public/logos/   站点 logo(SVG)
 scripts/        check-home-acceptance.mjs(首页与全站基座验收自检)
-tests/          blog-schema / blog-data / blog-loader / blog-content / blog-view 单元测试(node --test)
+tests/          blog-schema / blog-data / blog-loader / blog-content / blog-view / issue24-reprints 单元测试(node --test)
 design/         home-layout-prototype.html(首页布局原型 v3,仅布局参照,不参与构建)
 ```
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { extractOriginalSourceUrl } from '../src/lib/blog-view.ts';
+import { extractRawDate, getBlogTags, isDraftSource } from '../src/lib/blog-content.ts';
 import {
   filterPostsByTag,
   getAllTags,
@@ -60,14 +61,13 @@ test('第二、三篇转载文章入库：标题/日期/标签/作者/来源与�
     const fm = frontmatterOf(source);
 
     assert.equal(fieldOf(fm, 'title'), reprint.title);
-    assert.equal(fieldOf(fm, 'date'), reprint.date);
-    assert.equal(fieldOf(fm, 'draft'), 'false');
+    assert.equal(extractRawDate(source), reprint.date);
+    assert.equal(isDraftSource(source), false);
     assert.equal(fieldOf(fm, 'author'), reprint.author);
     assert.equal(fieldOf(fm, 'source'), reprint.source);
     assert.equal(fieldOf(fm, 'sourcePublished'), reprint.sourcePublished);
 
-    const tags = [...fm.matchAll(/^[ \t]*-[ \t]+(.+?)[ \t]*$/gm)].map((m) => m[1].replace(/^"(.*)"$/, '$1'));
-    assert.ok(tags.includes('转载'), `${reprint.slug} 标签应含「转载」`);
+    assert.ok(getBlogTags(source).includes('转载'), `${reprint.slug} 标签应含「转载」`);
     // 剪藏原文 published 仅作来源信息保留，不得替代本站发布日期
     assert.equal(/^published:/m.test(fm), false, '不得使用剪藏 published 作为本站 date');
 

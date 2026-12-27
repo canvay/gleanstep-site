@@ -16,7 +16,8 @@ const groups = groupPostsByYear(posts).map(({ year, posts: yearPosts }) => ({
   year,
   posts: yearPosts.map((post) => {
     const date = post.data.date;
-    const reprintUrl = post.data.tags.includes('转载') ? extractOriginalSourceUrl(post.body) : null;
+    const isReprint = post.data.tags.includes('转载');
+    const reprintUrl = isReprint ? extractOriginalSourceUrl(post.body) : null;
     let reprintHost = '';
     if (reprintUrl) {
       try {
@@ -33,6 +34,7 @@ const groups = groupPostsByYear(posts).map(({ year, posts: yearPosts }) => ({
       monthDay: formatPostMonthDay(date),
       excerpt: buildExcerpt({ description: post.data.description, body: post.body }),
       href: `${BASE}blog/${post.id}/`,
+      isReprint,
       reprintUrl,
       reprintHost,
     };
@@ -103,16 +105,18 @@ const groups = groupPostsByYear(posts).map(({ year, posts: yearPosts }) => ({
                             </span>
                           )}
                         </div>
-                        {post.reprintUrl && (
+                        {post.isReprint && (
                           <p class="post-reprint" data-post-reprint>
                             <span class="post-reprint-badge">转载</span>
-                            <a
-                              class="post-reprint-link"
-                              href={post.reprintUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="查看原文来源"
-                            >原文来源{post.reprintHost ? `：${post.reprintHost}` : ''}</a>
+                            {post.reprintUrl && (
+                              <a
+                                class="post-reprint-link"
+                                href={post.reprintUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="查看原文来源"
+                              >原文来源{post.reprintHost ? `：${post.reprintHost}` : ''}</a>
+                            )}
                           </p>
                         )}
                         {post.excerpt && <p class="post-excerpt" title={post.excerpt}>{post.excerpt}</p>}
