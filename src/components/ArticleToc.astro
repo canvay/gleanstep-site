@@ -1,0 +1,83 @@
+---
+/**
+ * 文章 h2/h3 目录列表（详情页桌面右侧栏与移动端折叠 <details> 共用）：
+ * 仅负责目录层级与链接样式，布局/吸顶由详情页模板控制。
+ */
+import type { TocHeading } from '../lib/blog-view';
+
+interface Props {
+  items: TocHeading[];
+}
+
+const { items } = Astro.props;
+---
+
+<ol class="toc-list">
+  {
+    items.map((item) => (
+      <li class="toc-item">
+        <a class={`toc-link toc-depth-${item.depth}`} href={`#${item.slug}`}>{item.text}</a>
+        {item.children.length > 0 && (
+          <ol class="toc-sublist">
+            {item.children.map((child) => (
+              <li class="toc-item">
+                <a class={`toc-link toc-depth-${child.depth}`} href={`#${child.slug}`}>{child.text}</a>
+              </li>
+            ))}
+          </ol>
+        )}
+      </li>
+    ))
+  }
+</ol>
+
+<style>
+  .toc-list,
+  .toc-sublist {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .toc-sublist {
+    margin-top: 5px;
+    padding-left: 14px;
+    border-left: 1px solid color-mix(in srgb, var(--color-fg) 10%, transparent);
+  }
+
+  .toc-item {
+    margin: 4px 0;
+    line-height: 1.6;
+  }
+
+  .toc-link {
+    padding-bottom: 1px;
+    border-bottom: 1px solid transparent;
+    color: var(--color-fg-soft);
+    font-size: 14px;
+    letter-spacing: 0.03em;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    transition:
+      color 0.16s ease,
+      border-color 0.16s ease;
+  }
+
+  .toc-link.toc-depth-3 {
+    color: var(--color-fg-faint);
+    font-size: 13px;
+  }
+
+  .toc-link:hover,
+  .toc-link:focus-visible {
+    color: var(--color-accent);
+    border-bottom-color: var(--color-accent);
+    outline: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toc-link {
+      transition: none;
+    }
+  }
+</style>
