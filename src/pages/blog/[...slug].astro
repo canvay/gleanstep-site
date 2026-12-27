@@ -5,6 +5,7 @@
  * 提供 h2/h3 目录、上一篇/下一篇（仅非草稿）与 title/description 元信息。
  */
 import { render } from 'astro:content';
+import ArticleToc from '../../components/ArticleToc.astro';
 import BlogLayout from '../../layouts/BlogLayout.astro';
 import { BASE } from '../../lib/base';
 import { getPublishedPosts, type BlogPost } from '../../lib/blog';
@@ -43,76 +44,85 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
 ---
 
 <BlogLayout title={`${post.data.title} —— 拾阶 Gleanstep`} description={metaDescription}>
-  <article class="post-article" data-post-article data-slug={post.id}>
-    <header class="article-header">
-      <a class="article-back" href={`${BASE}blog/`}>← 博客</a>
-      <h1 class="article-title">{post.data.title}</h1>
-      <div class="article-meta">
-        <time class="article-date" datetime={isoDate}>{isoDate}</time>
-        {
-          post.data.tags.length > 0 && (
-            <span class="article-tags" aria-label="标签">
-              {post.data.tags.map((tag) => <span class="article-tag">#{tag}</span>)}
-            </span>
-          )
-        }
+  <div class:list={['post-shell', toc.length > 0 && 'has-toc']} data-post-shell>
+    <article class="post-article" data-post-article data-slug={post.id}>
+      <header class="article-header">
+        <a class="article-back" href={`${BASE}blog/`}>← 博客</a>
+        <h1 class="article-title">{post.data.title}</h1>
+        <div class="article-meta">
+          <time class="article-date" datetime={isoDate}>{isoDate}</time>
+          {
+            post.data.tags.length > 0 && (
+              <span class="article-tags" aria-label="标签">
+                {post.data.tags.map((tag) => <span class="article-tag">#{tag}</span>)}
+              </span>
+            )
+          }
+        </div>
+      </header>
+
+      {
+        toc.length > 0 && (
+          <details class="article-toc-mobile" data-article-toc-mobile>
+            <summary class="toc-mobile-summary">目录</summary>
+            <nav class="article-toc-mobile-nav" aria-label="文章目录">
+              <ArticleToc items={toc} />
+            </nav>
+          </details>
+        )
+      }
+
+      <div class="article-content" data-article-content>
+        <Content />
       </div>
-    </header>
+
+      {
+        (older || newer) && (
+          <nav class="post-nav" aria-label="上一篇与下一篇" data-post-nav>
+            {older && olderHref ? (
+              <a class="post-nav-link post-nav-older" href={olderHref} rel="prev">
+                <span class="post-nav-label">← 上一篇</span>
+                <span class="post-nav-title">{older.data.title}</span>
+              </a>
+            ) : (
+              <span class="post-nav-spacer" aria-hidden="true" />
+            )}
+            {newer && newerHref ? (
+              <a class="post-nav-link post-nav-newer" href={newerHref} rel="next">
+                <span class="post-nav-label">下一篇 →</span>
+                <span class="post-nav-title">{newer.data.title}</span>
+              </a>
+            ) : (
+              <span class="post-nav-spacer" aria-hidden="true" />
+            )}
+          </nav>
+        )
+      }
+    </article>
 
     {
       toc.length > 0 && (
-        <nav class="article-toc" aria-label="文章目录" data-article-toc>
-          <h2 class="toc-title">目录</h2>
-          <ol class="toc-list">
-            {toc.map((item) => (
-              <li class="toc-item">
-                <a class={`toc-link toc-depth-${item.depth}`} href={`#${item.slug}`}>{item.text}</a>
-                {item.children.length > 0 && (
-                  <ol class="toc-sublist">
-                    {item.children.map((child) => (
-                      <li class="toc-item">
-                        <a class={`toc-link toc-depth-${child.depth}`} href={`#${child.slug}`}>{child.text}</a>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </li>
-            ))}
-          </ol>
-        </nav>
+        <aside class="article-sidebar" data-article-sidebar>
+          <nav class="article-toc" aria-label="文章目录" data-article-toc>
+            <h2 class="toc-title">目录</h2>
+            <ArticleToc items={toc} />
+          </nav>
+        </aside>
       )
     }
-
-    <div class="article-content" data-article-content>
-      <Content />
-    </div>
-
-    {
-      (older || newer) && (
-        <nav class="post-nav" aria-label="上一篇与下一篇" data-post-nav>
-          {older && olderHref ? (
-            <a class="post-nav-link post-nav-older" href={olderHref} rel="prev">
-              <span class="post-nav-label">← 上一篇</span>
-              <span class="post-nav-title">{older.data.title}</span>
-            </a>
-          ) : (
-            <span class="post-nav-spacer" aria-hidden="true" />
-          )}
-          {newer && newerHref ? (
-            <a class="post-nav-link post-nav-newer" href={newerHref} rel="next">
-              <span class="post-nav-label">下一篇 →</span>
-              <span class="post-nav-title">{newer.data.title}</span>
-            </a>
-          ) : (
-            <span class="post-nav-spacer" aria-hidden="true" />
-          )}
-        </nav>
-      )
-    }
-  </article>
+  </div>
 </BlogLayout>
 
 <style>
+  .post-shell {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    margin: 0 auto;
+  }
+
   .post-article {
     display: flex;
     flex: 1;
@@ -188,8 +198,46 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
     color: var(--color-fg-faint);
   }
 
+  .article-toc-mobile {
+    margin: 0 0 24px;
+    border: 1px solid color-mix(in srgb, var(--color-fg) 12%, transparent);
+    border-radius: 4px;
+    background-color: color-mix(in srgb, var(--color-bg-2) 40%, transparent);
+  }
+
+  .toc-mobile-summary {
+    padding: 10px 14px;
+    color: var(--color-fg-soft);
+    font-size: 14px;
+    letter-spacing: 0.12em;
+    line-height: 1.5;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .toc-mobile-summary:hover {
+    color: var(--color-fg);
+  }
+
+  .toc-mobile-summary:focus-visible {
+    outline: 2px dashed var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .article-toc-mobile[open] .toc-mobile-summary {
+    border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 10%, transparent);
+  }
+
+  .article-toc-mobile-nav {
+    padding: 8px 14px 12px;
+  }
+
+  .article-sidebar {
+    display: none;
+  }
+
   .article-toc {
-    margin: 0 0 32px;
+    margin: 0;
     padding: 2px 0 2px 16px;
     border-left: 1px solid color-mix(in srgb, var(--color-fg) 18%, transparent);
   }
@@ -201,48 +249,6 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
     font-weight: 400;
     letter-spacing: 0.2em;
     line-height: 1.5;
-  }
-
-  .toc-list,
-  .toc-sublist {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .toc-sublist {
-    margin-top: 5px;
-    padding-left: 14px;
-    border-left: 1px solid color-mix(in srgb, var(--color-fg) 10%, transparent);
-  }
-
-  .toc-item {
-    margin: 4px 0;
-    line-height: 1.6;
-  }
-
-  .toc-link {
-    padding-bottom: 1px;
-    border-bottom: 1px solid transparent;
-    color: var(--color-fg-soft);
-    font-size: 14px;
-    letter-spacing: 0.03em;
-    text-decoration: none;
-    transition:
-      color 0.16s ease,
-      border-color 0.16s ease;
-  }
-
-  .toc-link.toc-depth-3 {
-    color: var(--color-fg-faint);
-    font-size: 13px;
-  }
-
-  .toc-link:hover,
-  .toc-link:focus-visible {
-    color: var(--color-accent);
-    border-bottom-color: var(--color-accent);
-    outline: none;
   }
 
   .article-content {
@@ -453,9 +459,8 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
       font-size: 26px;
     }
 
-    .article-toc {
-      margin-bottom: 26px;
-      padding-left: 14px;
+    .article-toc-mobile {
+      margin-bottom: 22px;
     }
 
     .article-content {
@@ -503,9 +508,41 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
     }
   }
 
+  @media (min-width: 1024px) {
+    .post-shell.has-toc {
+      display: grid;
+      grid-template-columns: minmax(0, 760px) 240px;
+      justify-content: center;
+      align-items: start;
+      gap: 40px;
+    }
+
+    .post-shell.has-toc .post-article {
+      max-width: none;
+      margin: 0;
+    }
+
+    .article-toc-mobile {
+      display: none;
+    }
+
+    .article-sidebar {
+      display: block;
+      position: sticky;
+      top: calc(var(--header-height) + 24px);
+      align-self: start;
+      max-height: calc(100vh - var(--header-height) - 48px);
+      max-height: calc(100dvh - var(--header-height) - 48px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-right: 4px;
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--color-fg) 25%, transparent) transparent;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .article-back,
-    .toc-link,
     .article-content :global(a),
     .post-nav-title {
       transition: none;

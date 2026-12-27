@@ -91,26 +91,39 @@ const attr = (tag, name) => {
 const stripTags = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const ruleBodies = (selector, source = cssAll) =>
   [...source.matchAll(new RegExp(`${selector}\\[[^\\]]*\\]\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]);
-const mobileCss = [...cssAll.matchAll(/@media\s*\((?:max-width:\s*767px|width\s*<=\s*767px)\)\s*\{/g)]
-  .map((m) => {
-    let depth = 1, i = m.index + m[0].length;
-    for (; i < cssAll.length && depth > 0; i++) {
-      if (cssAll[i] === '{') depth++;
-      else if (cssAll[i] === '}') depth--;
+const braceBlock = (source, braceIndex) => {
+  let depth = 1;
+  let i = braceIndex + 1;
+  for (; i < source.length && depth > 0; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}') depth--;
+  }
+  return { body: source.slice(braceIndex + 1, i - 1), end: i };
+};
+const extractAtMedia = (pattern) =>
+  [...cssAll.matchAll(pattern)]
+    .map((m) => braceBlock(cssAll, m.index + m[0].length - 1).body)
+    .join('\n');
+const mobileCss = extractAtMedia(/@media\s*\((?:max-width:\s*767px|width\s*<=\s*767px)\)\s*\{/g);
+const reducedMotionCss = extractAtMedia(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{/g);
+const desktopTocCss = extractAtMedia(/@media\s*\((?:min-width:\s*1024px|width\s*>=\s*1024px)\)\s*\{/g);
+const stripAtMedia = (source) => {
+  let out = '';
+  let i = 0;
+  while (i < source.length) {
+    const idx = source.indexOf('@media', i);
+    if (idx === -1) {
+      out += source.slice(i);
+      break;
     }
-    return cssAll.slice(m.index + m[0].length, i - 1);
-  })
-  .join('\n');
-const reducedMotionCss = [...cssAll.matchAll(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{/g)]
-  .map((m) => {
-    let depth = 1, i = m.index + m[0].length;
-    for (; i < cssAll.length && depth > 0; i++) {
-      if (cssAll[i] === '{') depth++;
-      else if (cssAll[i] === '}') depth--;
-    }
-    return cssAll.slice(m.index + m[0].length, i - 1);
-  })
-  .join('\n');
+    out += source.slice(i, idx);
+    const brace = source.indexOf('{', idx);
+    if (brace === -1) break;
+    i = braceBlock(source, brace).end;
+  }
+  return out;
+};
+const baseCssAll = stripAtMedia(cssAll);
 
 console.log(`检查 ${htmlFiles.length} 个 HTML、${cssFiles.length} 个 CSS、${jsFiles.length} 个 JS、${fontFiles.length} 个 woff2`);
 
@@ -389,13 +402,145 @@ check('顶栏吸顶不遮挡锚点：列表页年份锚点与正文标题均留�
   }
 });
 
-check('顶栏栏目与元素保持既有口径（不加「首页」项）', () => {
-  if (/<a\b[^>]*>\s*首页\s*<\/a>/.test(homeHeader)) {
-    throw new Error('本次不应在顶栏新增「首页」项');
+const navLinksOf = (html) => {
+  const header = html.match(headerRe)?.[0] ?? '';
+  return [...header.matchAll(/<a\b[^>]*class="[^"]*\bnav-link\b[^"]*"[^>]*>[\s\S]*?<\/a>/g)].map((m) => ({
+    tag: m[0],
+    label: stripTags(m[0]),
+    href: attr(m[0], 'href'),
+    current: attr(m[0], 'aria-current'),
+  }));
+};
+
+check('顶栏栏目为 首页/博客/工具/关于，首页链接回首页且各页选中态正确', () => {
+  const expectedByFile = (file) => {
+    const rel = toPosixPath(relative(dist, file));
+    if (rel === 'index.html') return '首页';
+    if (rel.startsWith('blog/')) return '博客';
+    if (rel.startsWith('tools/')) return '工具';
+    if (rel.startsWith('about/')) return '关于';
+    return null;
+  };
+  for (const [file, html] of htmlByFile) {
+    const links = navLinksOf(html);
+    const labels = links.map((l) => l.label);
+    if (labels.join('/') !== '首页/博客/工具/关于') {
+      throw new Error(`${relative(dist, file)} 顶栏栏目应为 首页/博客/工具/关于，实际：${labels.join('/')}`);
+    }
+    const home = links[0];
+    if (!/^\/gleanstep-site\/?$/.test(home.href)) {
+      throw new Error(`${relative(dist, file)}「首页」链接应指向站点首页（带 base），实际：${home.href}`);
+    }
+    const expected = expectedByFile(file);
+    const selected = links.filter((l) => l.current === 'page').map((l) => l.label);
+    if (selected.length !== 1 || selected[0] !== expected) {
+      throw new Error(`${relative(dist, file)} 选中项应为「${expected}」，实际：${selected.join(',') || '无'}`);
+    }
   }
-  const labels = [...homeHeader.matchAll(/<a\b[^>]*class="nav-link"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => stripTags(m[1]));
-  if (labels.join('/') !== '博客/工具/关于') {
-    throw new Error(`顶栏栏目应仍为 博客/工具/关于，实际：${labels.join('/')}`);
+  if (!/<nav\b[^>]*class="site-nav"[^>]*>[\s\S]*首页[\s\S]*博客[\s\S]*工具[\s\S]*关于[\s\S]*<\/nav>/.test(homeHeader)) {
+    throw new Error('首页顶栏导航顺序应为 首页/博客/工具/关于');
+  }
+});
+
+check('移动端 4 项顶栏导航做最小响应式适配（窄屏不挤压 logo 与右侧图标）', () => {
+  const mobileHeader = ruleBodies('.site-header', mobileCss).join(' ');
+  if (!/padding:\s*0\s+10px/.test(mobileHeader)) {
+    throw new Error('移动端顶栏横向内边距应收紧为 10px');
+  }
+  const mobileNav = ruleBodies('.site-nav', mobileCss).join(' ');
+  if (!/gap:\s*[4-6]px/.test(mobileNav)) {
+    throw new Error('移动端顶栏导航间距应收紧到 4–6px');
+  }
+  const mobileLink = ruleBodies('.nav-link', mobileCss).join(' ');
+  if (!/font-size:\s*(?:1[0-2](?:\.\d+)?)px/.test(mobileLink)) {
+    throw new Error('移动端顶栏导航字号应不超过 12.5px');
+  }
+  const narrowMatch = cssAll.match(/@media\s*\((?:max-width:\s*359px|width\s*<=\s*359px)\)\s*\{([\s\S]*?\})\s*\}/);
+  if (!narrowMatch || !/\.site-nav[^{}]*\{[^}]*gap:\s*4px/.test(narrowMatch[1])) {
+    throw new Error('缺少 <360px 窄屏导航进一步收紧规则');
+  }
+});
+
+// ---------- issue #24：详情页 h2/h3 目录（桌面右侧栏 sticky + 移动端折叠 details） ----------
+const publishedDetailSlugs = contentFiles
+  .filter((file) => !isDraftSource(contentSources.get(file)))
+  .map((file) => toPosixPath(relative(contentDir, file)).replace(/\.mdx?$/, ''));
+const detailHtmlOf = (slug) => htmlByFile.get(join(dist, 'blog', slug, 'index.html')) ?? '';
+
+check('详情页目录结构：桌面侧栏 nav 移出正文流 + 移动端 <details> 默认收起位于标题下方', () => {
+  for (const slug of publishedDetailSlugs) {
+    const html = detailHtmlOf(slug);
+    if (!html) throw new Error(`缺少详情页 ${slug}`);
+    const sidebarIdx = html.indexOf('data-article-sidebar');
+    const mobileIdx = html.indexOf('data-article-toc-mobile');
+    const headerIdx = html.indexOf('article-header');
+    const contentIdx = html.indexOf('data-article-content');
+    const articleCloseIdx = html.indexOf('</article>');
+    if (sidebarIdx === -1) throw new Error(`${slug} 缺少桌面侧栏 data-article-sidebar`);
+    if (mobileIdx === -1) throw new Error(`${slug} 缺少移动端折叠目录 data-article-toc-mobile`);
+    if (sidebarIdx < articleCloseIdx) throw new Error(`${slug} 桌面目录应移出正文 article 流放在右侧栏`);
+    if (!(mobileIdx > headerIdx && mobileIdx < contentIdx)) {
+      throw new Error(`${slug} 移动端折叠目录应位于文章标题下方、正文之前`);
+    }
+    const detailsTag = html.match(/<details\b[^>]*data-article-toc-mobile[^>]*>/)?.[0] ?? '';
+    if (!detailsTag) throw new Error(`${slug} 缺少 <details> 折叠目录`);
+    if (/\sopen(?:\s|=|>)/.test(detailsTag)) throw new Error(`${slug} 移动端 <details> 应默认收起（不应带 open）`);
+
+    const sidebarBlock = html.slice(sidebarIdx, sidebarIdx + 12000);
+    const mobileBlock = html.slice(mobileIdx, mobileIdx + 12000);
+    for (const [label, block] of [['桌面侧栏', sidebarBlock], ['移动端折叠目录', mobileBlock]]) {
+      if (!/toc-link/.test(block)) throw new Error(`${slug} ${label}缺少目录链接`);
+      if (!/aria-label="文章目录"/.test(block)) throw new Error(`${slug} ${label}缺少目录 aria-label`);
+    }
+    const contentBlock = html.slice(contentIdx, articleCloseIdx);
+    if (contentBlock.includes('data-article-toc')) throw new Error(`${slug} 目录不应再嵌在 article-content 正文流内`);
+    for (const tocHref of [...sidebarBlock.matchAll(/href="#([^"]+)"/g)].map((m) => m[1])) {
+      if (!contentBlock.includes(`id="${tocHref}"`)) {
+        throw new Error(`${slug} 目录锚点 #${tocHref} 在正文中找不到对应标题`);
+      }
+    }
+  }
+});
+
+check('详情页目录桌面右侧栏 sticky + 长目录可滚动，移动端折叠不占正文宽度', () => {
+  const sidebarBase = ruleBodies('.article-sidebar', baseCssAll).join(' ');
+  if (!/display:\s*none/.test(sidebarBase)) throw new Error('移动端/基础样式应隐藏桌面侧栏目录');
+  const mobileBase = ruleBodies('.article-toc-mobile', baseCssAll).join(' ');
+  if (/display:\s*none/.test(mobileBase)) throw new Error('基础样式不应隐藏移动端折叠目录');
+
+  const shell = [...desktopTocCss.matchAll(/\.post-shell\[[^\]]*\]\.has-toc\s*\{([^}]*)\}/g)]
+    .map((m) => m[1])
+    .join(' ');
+  if (!/display:\s*grid/.test(shell)) throw new Error('桌面详情页应为 grid 两栏布局');
+  if (!/grid-template-columns:\s*minmax\(0,\s*760px\)\s+240px/.test(shell)) {
+    throw new Error('桌面两栏应为正文列 + 240px 右侧目录栏');
+  }
+  if (!/gap:\s*(?:3[2-9]|4[0-8])px|column-gap:\s*(?:3[2-9]|4[0-8])px/.test(shell)) {
+    throw new Error('正文与右侧目录间距应在 32–48px');
+  }
+  const sidebarDesktop = ruleBodies('.article-sidebar', desktopTocCss).join(' ');
+  if (!/display:\s*block/.test(sidebarDesktop)) throw new Error('桌面应显示右侧栏目录');
+  if (!/position:\s*sticky/.test(sidebarDesktop)) throw new Error('桌面右侧栏目录缺少 position: sticky');
+  if (!/top:\s*calc\(var\(--header-height\)\s*\+\s*(?:2[4-9]|[3-9]\d)px\)/.test(sidebarDesktop)) {
+    throw new Error('桌面右侧栏目录 top 应基于 --header-height 留出余量（≥ +24px）');
+  }
+  if (!/max-height:\s*calc\(100dvh\s*-\s*var\(--header-height\)\s*-/.test(sidebarDesktop)) {
+    throw new Error('桌面右侧栏目录缺少 max-height 视口约束');
+  }
+  if (!/overflow-y:\s*auto/.test(sidebarDesktop)) throw new Error('长目录需要 overflow-y: auto 可滚动到底部');
+  if (!/align-self:\s*start/.test(sidebarDesktop)) throw new Error('sticky 侧栏需要 align-self: start');
+  const mobileDesktop = ruleBodies('.article-toc-mobile', desktopTocCss).join(' ');
+  if (!/display:\s*none/.test(mobileDesktop)) throw new Error('桌面端应隐藏移动端折叠目录');
+
+  for (const selector of ['.post-shell', '.post-article']) {
+    const baseRule = ruleBodies(selector, baseCssAll).join(' ');
+    if (/overflow(?:-[xy])?:\s*(?:hidden|auto|scroll)/.test(baseRule)) {
+      throw new Error(`${selector} 不应设置 overflow，否则会令目录 sticky 失效`);
+    }
+  }
+  const h3 = cssAll.match(/\.article-content[^{}]*\bh3\b[^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/scroll-margin-top:\s*calc\(var\(--header-height\)/.test(h3)) {
+    throw new Error('文章 h3 缺少 sticky 顶栏锚点补偿');
   }
 });
 
