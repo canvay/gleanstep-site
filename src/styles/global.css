@@ -42,7 +42,8 @@
   --font-mono: 'Intel One Mono', 'Intel One Mono Fallback', 'LXGW WenKai', 'LXGW WenKai Fallback', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
 
   /* ---- 明:宣纸米白 / 墨黑 / 朱砂 ---- */
-  --color-bg: #f7f2e7; /* 宣纸(全站唯一背景纯色) */
+  --color-bg: #f7f2e7; /* 宣纸(网页大背景纯色) */
+  --color-bg-2: #efe7d5; /* 纸之暗纹(局部底色,如移动端目录) */
   --color-fg: #2c2c2a; /* 墨黑(与 logo 同色) */
   --color-fg-soft: #55534e;
   --color-fg-faint: #8a877f;
@@ -56,7 +57,8 @@
   --color-gold: #c9a227; /* 与 logo 同色 */
 
   /* ---- 暗:「夜行山色」 ---- */
-  --color-night-bg: #101922; /* 深墨色:全站唯一背景纯色(B10) */
+  --color-night-bg: #101922; /* 深墨色:网页大背景纯色(B10) */
+  --color-night-bg-2: #16222e;
   --color-night-fg: #d9d4c7;
   --color-night-fg-soft: #a5a193;
   --color-night-fg-faint: #716e64;
@@ -68,6 +70,7 @@
 /* 暗色令牌覆盖(Tailwind v4 的工具类引用的是 CSS 变量,运行时即可切换) */
 :root.dark {
   --color-bg: var(--color-night-bg);
+  --color-bg-2: var(--color-night-bg-2);
   --color-fg: var(--color-night-fg);
   --color-fg-soft: var(--color-night-fg-soft);
   --color-fg-faint: var(--color-night-fg-faint);
@@ -103,7 +106,7 @@
   }
 
   body {
-    /* 全站背景单一纯色(亮 #f7f2e7 / 暗 #101922),不分层、不加底纹 */
+    /* 网页整体大背景单一纯色(亮 #f7f2e7 / 暗 #101922),不分层、不加底纹;局部组件保留自身底色 */
     background-color: var(--color-bg);
     color: var(--color-fg);
     font-family: var(--font-sans);
@@ -135,10 +138,10 @@ html.fonts-pending [data-font-gate] {
   font-family: var(--font-mono);
 }
 
-/* Shiki 双主题：亮态取 --shiki-light* CSS 变量，暗态由 html.dark 切换至 --shiki-dark*；
-   代码块背景收敛为全站单一纯色 --color-bg，仅文字/高亮随主题令牌切换 */
+/* Shiki 双主题：亮态取 --shiki-light* CSS 变量，暗态由 html.dark 切换至 --shiki-dark*，
+   代码块局部背景与文字都随主题令牌走，不写死单色 */
 .astro-code {
-  background-color: var(--color-bg) !important;
+  background-color: var(--shiki-light-bg) !important;
 }
 
 .astro-code,
@@ -147,6 +150,10 @@ html.fonts-pending [data-font-gate] {
   font-style: var(--shiki-light-font-style);
   font-weight: var(--shiki-light-font-weight);
   text-decoration: var(--shiki-light-text-decoration);
+}
+
+:root.dark .astro-code {
+  background-color: var(--shiki-dark-bg) !important;
 }
 
 :root.dark .astro-code,

@@ -366,17 +366,17 @@ check('顶栏为通栏（header 宽 100%）', () => {
 });
 
 // ---------- issue #24：全站顶栏始终吸顶 ----------
-check('顶栏始终吸顶（sticky / top:0 / 与全站同一纯色不透明底）且祖先无 overflow 失效', () => {
+check('顶栏始终吸顶（sticky / top:0 / 局部半透明毛玻璃底）且祖先无 overflow 失效', () => {
   const rule = ruleBodies('.site-header').join(' ');
   if (!/position:\s*sticky/.test(rule)) throw new Error('顶栏缺少 position: sticky');
   if (!/top:\s*0(?:px)?(?:\s|;|$)/.test(rule)) throw new Error('顶栏缺少 top: 0');
-  if (/background(?:-color)?:\s*(?:transparent|color-mix\()/.test(rule)) {
-    throw new Error('吸顶顶栏背景不能透明或半透明叠加');
+  if (/background(?:-color)?:\s*transparent/.test(rule)) {
+    throw new Error('吸顶顶栏背景不能透明（会与滚动正文重叠）');
   }
-  if (!/background-color:\s*var\(--color-bg\)/.test(rule)) {
-    throw new Error('吸顶顶栏背景应为纯色 var(--color-bg)（亮/暗双态自适应）');
+  if (!/background-color:\s*color-mix\(in srgb,\s*var\(--color-bg\)\s*88%,\s*transparent\)/.test(rule)) {
+    throw new Error('吸顶顶栏应恢复局部半透明底 color-mix(--color-bg 88%, transparent)');
   }
-  if (/backdrop-filter/.test(rule)) throw new Error('顶栏不应再使用毛玻璃半透明叠加');
+  if (!/backdrop-filter:\s*blur\(12px\)/.test(rule)) throw new Error('吸顶顶栏缺少毛玻璃 backdrop-filter: blur(12px)');
   if (!/border-bottom:\s*1px solid/.test(rule)) throw new Error('吸顶顶栏缺少分隔线');
   for (const [file, html] of htmlByFile) {
     if (!/<body\b[^>]*>\s*<header\b[^>]*data-site-header/.test(html)) {
@@ -710,28 +710,29 @@ check('右栏接入 diorama 画布，HUD 仅加速/暂停且无重复印章', ()
   }
 });
 
-check('淡墨 HUD 落位右下角，亮/暗态底色均与全站同一纯色 + 暗色浅灰字与描边', () => {
+check('淡墨操作提示与 HUD：亮/暗局部半透明底 + 毛玻璃，落位右下角', () => {
   const hudRule = cssAll.match(/\.diorama-hud\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
   if (!/right:\s*12px/.test(hudRule) || !/bottom:\s*12px/.test(hudRule)) {
     throw new Error('HUD 未落位右下角');
   }
+  const lightBgRe = /background:\s*(?:#f7f2e794|rgb\(\s*247\s+242\s+231\s*\/\s*0?\.58\s*\))/i;
+  const darkBgRe = /background:\s*(?:#1019229e|rgb\(\s*16\s+25\s+34\s*\/\s*0?\.62\s*\))/i;
   const btnRule = ruleBodies('.diorama-hud-btn').join(' ');
-  if (!/background:\s*var\(--color-bg\)/.test(btnRule)) {
-    throw new Error('HUD 按钮底色应为全站纯色 var(--color-bg)');
-  }
-  if (/background:\s*(?:rgb|rgba|color-mix)/.test(btnRule) || /backdrop-filter/.test(btnRule)) {
-    throw new Error('HUD 按钮不应使用半透明背景或毛玻璃');
-  }
+  if (!lightBgRe.test(btnRule)) throw new Error('HUD 按钮应恢复亮态局部半透明底 rgb(247 242 231 / 0.58)');
+  if (!/backdrop-filter:\s*blur\(6px\)/.test(btnRule)) throw new Error('HUD 按钮缺少 backdrop-filter: blur(6px)');
   const darkRule = cssAll.match(/\.dark\s+\.diorama-hud-btn\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
-  if (!/background:\s*var\(--color-bg\)/.test(darkRule)) {
-    throw new Error('暗色 HUD 应使用纯色夜行底 var(--color-bg)');
-  }
+  if (!darkBgRe.test(darkRule)) throw new Error('暗色 HUD 应恢复局部半透明深墨底 rgb(16 25 34 / 0.62)');
   if (!/color:\s*var\(--color-night-fg-soft\)/.test(darkRule)) {
     throw new Error('暗色 HUD 应为浅灰字');
   }
   if (!/border-color:\s*#d9d4c7[0-9a-f]{2}/i.test(darkRule)) {
     throw new Error('暗色 HUD 应为浅灰描边');
   }
+  const hintRule = ruleBodies('.diorama-hint').join(' ');
+  if (!lightBgRe.test(hintRule)) throw new Error('diorama 操作提示应恢复亮态局部半透明底');
+  if (!/backdrop-filter:\s*blur\(6px\)/.test(hintRule)) throw new Error('diorama 操作提示缺少 backdrop-filter: blur(6px)');
+  const darkHint = cssAll.match(/\.dark\s+\.diorama-hint\[[^{}]*\{([^}]*)\}/)?.[1] ?? '';
+  if (!darkBgRe.test(darkHint)) throw new Error('diorama 操作提示应恢复暗态局部半透明深墨底');
 });
 
 check('diorama 透明透出 InkCanvas，雾色对齐全站底色且昼夜跟随 ThemeToggle', () => {
@@ -855,28 +856,33 @@ check('暗色「夜行山色」底色统一为 #101922，亮暗令牌齐全', ()
   if (!/background-color:\s*var\(--color-bg\)/.test(css)) throw new Error('body 未使用 --color-bg');
 });
 
-// ---------- 全站背景纯色（#29 主人新裁定） ----------
-check('网页背景单一纯色、不分层：无径向底纹/半透明叠加，亮暗纯色令牌保留', () => {
-  if (/--bg-wash|--color-bg-2|--color-night-bg-2/.test(css)) {
-    throw new Error('仍残留底纹/分层背景令牌');
-  }
-  if (/radial-gradient/.test(css)) throw new Error('全站背景不应再使用径向底纹/分层渐变');
+// ---------- 网页大背景纯色 + 局部组件底色（#29 主人更正） ----------
+check('网页整体大背景为单一纯色（无径向底纹/--bg-wash），局部底色恢复并亮暗双态', () => {
+  if (/--bg-wash/.test(css)) throw new Error('应移除 --bg-wash 底纹令牌');
+  if (/radial-gradient/.test(css)) throw new Error('网页大背景不应再使用径向底纹');
   const bodyRule = css.match(/(?:^|[{};])body\{([^}]*)\}/)?.[1] ?? '';
-  if (!/background-color:\s*var\(--color-bg\)/.test(bodyRule)) throw new Error('body 背景应为纯色 var(--color-bg)');
+  if (!/background-color:\s*var\(--color-bg\)/.test(bodyRule)) throw new Error('body 大背景应为纯色 var(--color-bg)');
   if (/background-image:/.test(bodyRule)) throw new Error('body 不应叠加 background-image');
-  const bgValues = [...css.matchAll(/background(?:-color)?:\s*([^;}]+)/g)].map((m) => m[1].trim());
-  const layered = bgValues.filter((value) => /color-mix\(|rgba?\(|gradient/i.test(value));
-  if (layered.length) throw new Error(`残留分层/半透明背景：${[...new Set(layered)].join(' | ')}`);
-  for (const selector of ['.site-header', '.diorama-hud-btn', '.astro-code']) {
-    if (!new RegExp(`\\${selector}[^{}]*\\{[^}]*background(?:-color)?:\\s*var\\(--color-bg\\)`).test(css)) {
-      throw new Error(`${selector} 背景未收敛为纯色 var(--color-bg)`);
-    }
+  if (/background(?:-color)?:\s*(?:color-mix\(|rgba?\()/.test(bodyRule)) {
+    throw new Error('body 大背景不应半透明或分层');
   }
-  if (/\.article-toc-mobile[^{}]*\{[^}]*background-color:\s*color-mix/.test(cssAll)) {
-    throw new Error('移动端目录不应保留半透明分层底色');
+  if (!/--color-bg-2:\s*#efe7d5/i.test(css) || !/--color-night-bg-2:\s*#16222e/i.test(css)) {
+    throw new Error('缺少局部底色令牌 --color-bg-2 / --color-night-bg-2');
   }
-  if (!/\.article-content[^{}]*:not\(pre\)\s*>\s*code[^{}]*\{[^}]*background:\s*var\(--color-bg\)/.test(cssAll)) {
-    throw new Error('行内代码背景未收敛为纯色 var(--color-bg)');
+  if (!/\.dark[^{}]*\{[^}]*--color-bg-2:\s*var\(--color-night-bg-2\)/.test(css)) {
+    throw new Error('暗色未覆盖局部底色令牌 --color-bg-2');
+  }
+  if (!/\.astro-code[^{}]*\{[^}]*background-color:\s*var\(--shiki-light-bg\)/.test(css)) {
+    throw new Error('代码块应恢复 Shiki 亮态底色 var(--shiki-light-bg)');
+  }
+  if (!/:root\.dark\s+\.astro-code\s*\{[^}]*background-color:\s*var\(--shiki-dark-bg\)/.test(css)) {
+    throw new Error('代码块应恢复 Shiki 暗态底色 var(--shiki-dark-bg)');
+  }
+  if (!/\.article-content[^{}]*:not\(pre\)\s*>\s*code[^{}]*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--color-fg\)\s*7%,\s*transparent\)/.test(cssAll)) {
+    throw new Error('行内代码应恢复局部底色 color-mix(--color-fg 7%, transparent)');
+  }
+  if (!/\.article-toc-mobile[^{}]*\{[^}]*background-color:\s*color-mix\(in srgb,\s*var\(--color-bg-2\)\s*40%,\s*transparent\)/.test(cssAll)) {
+    throw new Error('移动端目录应恢复局部底色 color-mix(--color-bg-2 40%, transparent)');
   }
 });
 

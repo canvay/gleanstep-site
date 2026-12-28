@@ -202,7 +202,7 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
     margin: 0 0 24px;
     border: 1px solid color-mix(in srgb, var(--color-fg) 12%, transparent);
     border-radius: 4px;
-    background-color: var(--color-bg);
+    background-color: color-mix(in srgb, var(--color-bg-2) 40%, transparent);
   }
 
   .toc-mobile-summary {
@@ -360,7 +360,7 @@ const newerHref = newer ? `${BASE}blog/${newer.id}/` : null;
   .article-content :global(:not(pre) > code) {
     padding: 0.12em 0.38em;
     border-radius: 3px;
-    background: var(--color-bg);
+    background: color-mix(in srgb, var(--color-fg) 7%, transparent);
     color: var(--color-fg);
     font-family: var(--font-mono);
     font-size: 0.88em;
