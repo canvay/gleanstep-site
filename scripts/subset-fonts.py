@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """
-三字体子集化脚本（#29）：
-- 中文：霞鹜文楷 LXGW WenKai，按页面实际用字拆成多个互不重叠（unicode-range 不相交）的
-  <100KB woff2 分片：core 覆盖首页/博客列表/关于/工具与全站顶栏页脚；shared 覆盖多篇文章共用字；
+两字体子集化脚本（#29 修订）：
+- 中文与英文/数字：霞鹜文楷 LXGW WenKai（A5），按页面实际用字拆成多个互不重叠（unicode-range 不相交）的
+  <100KB woff2 分片：core 覆盖全站公共页用字与基本拉丁字符（英文/数字）；shared 覆盖多篇文章共用字；
   每篇文章独有字单独分片。浏览器只加载当前页面实际用到的分片。
-- 英文/数字：EB Garamond（常规 + 斜体）；代码：Fira Code。
+- 代码：Intel One Mono（SIL OFL 1.1）：直接复用官方提供 woff2（不修改字体文件，随附官方 OFL 许可）。
 - 生成 `src/assets/fonts/*.woff2` 与 `src/styles/font-faces.css`（含 unicode-range）。
 
 用法（先 `pnpm build` 以获得页面实际渲染文本）：
   python scripts/subset-fonts.py \
     --lxgw-source /path/to/LXGWWenKai-Regular.ttf \
-    --eb-garamond /path/to/EBGaramond[wght].ttf \
-    --eb-garamond-italic /path/to/EBGaramond-Italic[wght].ttf \
-    --fira-code /path/to/FiraCode[wght].ttf
+    --intel-one-mono /path/to/IntelOneMono-Regular.woff2
 
 依赖：Python + fontTools + brotli（与仓库验收脚本的字形覆盖检查相同）。
 """
@@ -28,7 +26,6 @@ import tempfile
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
 
 ROOT = Path(__file__).resolve().parent.parent
 FONTS_DIR = ROOT / "src/assets/fonts"
@@ -41,14 +38,8 @@ FIXED_COPY = (
     "拾阶大道三千，拾阶而上博客工具关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页面印"
     "·©2026慢笔记事，不问归期"
 )
-EB_EXTRA_CHARS = "".join(
-    [chr(c) for c in range(0x20, 0x7F)]
-    + [chr(c) for c in range(0xA0, 0x100)]
-    + [chr(c) for c in range(0x2010, 0x2028)]
-    + [chr(c) for c in range(0x2030, 0x205F)]
-    + ["€", "™"]
-)
-LATIN_RANGE = "U+0020-007E, U+00A0-00FF, U+2010-2027, U+2030-205E, U+20AC, U+2122"
+# 英文/数字由文楷呈现：基本拉丁字符随 core 分片下发（全站每页都会加载）
+ASCII_PRINTABLE = "".join(chr(c) for c in range(0x20, 0x7F))
 
 
 def strip_html_text(source: str) -> str:
@@ -65,10 +56,6 @@ def is_cjk_char(ch: str) -> bool:
 
 def cjk_chars(text: str) -> set[str]:
     return {ch for ch in text if is_cjk_char(ch)}
-
-
-def code_chars(source: str) -> set[str]:
-    return {ch for ch in html.unescape(source) if not ch.isspace() and ord(ch) >= 0x20}
 
 
 def run_subset(source: Path, chars: set[str], out: Path, features: str, workdir: Path) -> None:
@@ -114,28 +101,6 @@ def cmap_set(path: Path) -> set[int]:
     return set(TTFont(path).getBestCmap().keys())
 
 
-def instantiate_static(source: Path, out: Path, weight: int = 400) -> Path:
-    """把可变字体固定到指定字重（Fira Code 代码字体只用 Regular 400）。"""
-    font = TTFont(source)
-    if "fvar" not in font:
-        return source
-    instantiateVariableFont(font, {"wght": weight}, inplace=True)
-    # 源可变字体默认实例名为 Light，固定到 400 后同步名称表避免被误判为 Light 字重
-    for record in font["name"].names:
-        if record.platformID != 3:
-            continue
-        if record.nameID in (1, 16):
-            record.string = "Fira Code"
-        elif record.nameID in (2, 17):
-            record.string = "Regular"
-        elif record.nameID == 4:
-            record.string = "Fira Code Regular"
-        elif record.nameID == 6:
-            record.string = "FiraCode-Regular"
-    font.save(out)
-    return out
-
-
 def chunk_chars(chars: set[str], label: str, single_label: bool = False) -> list[tuple[str, set[str]]]:
     ordered = sorted(chars)
     if not ordered:
@@ -154,9 +119,7 @@ def chunk_chars(chars: set[str], label: str, single_label: bool = False) -> list
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lxgw-source", required=True, type=Path)
-    parser.add_argument("--eb-garamond", required=True, type=Path)
-    parser.add_argument("--eb-garamond-italic", required=True, type=Path)
-    parser.add_argument("--fira-code", required=True, type=Path)
+    parser.add_argument("--intel-one-mono", required=True, type=Path)
     args = parser.parse_args()
 
     dist = ROOT / "dist"
@@ -165,9 +128,7 @@ def main() -> int:
         return 1
     for label, path in [
         ("lxgw", args.lxgw_source),
-        ("eb-garamond", args.eb_garamond),
-        ("eb-garamond-italic", args.eb_garamond_italic),
-        ("fira-code", args.fira_code),
+        ("intel-one-mono", args.intel_one_mono),
     ]:
         if not path.exists():
             print(f"缺少字体源文件（{label}）：{path}", file=sys.stderr)
@@ -175,9 +136,8 @@ def main() -> int:
 
     html_files = sorted(dist.rglob("*.html"))
     article_re = re.compile(r"^blog/[^/]+/index\.html$")
-    core_chars = cjk_chars(FIXED_COPY)
+    core_chars = set(ASCII_PRINTABLE) | cjk_chars(FIXED_COPY)
     article_chars: dict[str, set[str]] = {}
-    code_text = ""
 
     for file in html_files:
         rel = file.relative_to(dist).as_posix()
@@ -188,8 +148,6 @@ def main() -> int:
             article_chars.setdefault(slug, set()).update(cjk_chars(text))
         else:
             core_chars |= cjk_chars(text)
-        for block in re.findall(r"<(?:pre|code)\b[^>]*>[\s\S]*?</(?:pre|code)>", raw, flags=re.I):
-            code_text += strip_html_text(block)
 
     content_dir = ROOT / "src/content/blog"
     draft_chars: set[str] = set()
@@ -201,8 +159,6 @@ def main() -> int:
             article_chars[slug] |= chars
         else:
             draft_chars |= chars
-        for fence in re.findall(r"```[^\n]*\n([\s\S]*?)```", source):
-            code_text += fence
 
     # 组装文楷分片（全局互不重叠，避免重叠 unicode-range 触发额外下载）：
     # core（全站公共）→ shared（多篇文章共用字，按使用篇数判定）→ 每篇文章独有字 → 草稿/额外字符兜底
@@ -248,12 +204,6 @@ def main() -> int:
     if missing_plan:
         raise RuntimeError(f"字符规划未覆盖：{''.join(sorted(missing_plan))}")
 
-    eb_chars = set(EB_EXTRA_CHARS)
-    # 页面用到的非 ASCII 拉丁符号（如 · … — “ ”）一并纳入 EB Garamond
-    for chars in [*article_chars.values(), draft_chars, core_chars]:
-        eb_chars |= {ch for ch in chars if ord(ch) <= 0xFF or 0x2000 <= ord(ch) <= 0x206F}
-    fira_chars = set(chr(c) for c in range(0x20, 0x7F)) | code_chars(code_text)
-
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         lxgw_src = workdir / "lxgw-source"
@@ -278,32 +228,31 @@ def main() -> int:
             faces.append(("LXGW WenKai", "normal", "400", out))
             print(f"LXGW WenKai {suffix}: {len(chars)} chars, {out.stat().st_size} bytes")
 
-        eb_out = FONTS_DIR / "eb-garamond-subset.woff2"
-        run_subset(args.eb_garamond, eb_chars, eb_out, "kern,liga,clig,calt,ccmp,locl,mark,mkmk", workdir)
-        faces.append(("EB Garamond", "normal", "400 800", eb_out))
-        print(f"EB Garamond: {len(eb_chars)} requested chars, {eb_out.stat().st_size} bytes")
+        intel_out = FONTS_DIR / "intel-one-mono.woff2"
+        shutil.copyfile(args.intel_one_mono, intel_out)
+        intel_buf = intel_out.read_bytes()
+        if intel_buf[:4] != b"wOF2":
+            raise RuntimeError("Intel One Mono 源文件应为官方 woff2")
+        if len(intel_buf) >= MAX_SUBSET_BYTES:
+            raise RuntimeError(f"{intel_out.name} 体积 {len(intel_buf)} 超过 {MAX_SUBSET_BYTES} 字节目标")
+        intel_cmap = cmap_set(intel_out)
+        missing_ascii = sorted(set(ASCII_PRINTABLE) - {chr(cp) for cp in intel_cmap})
+        if missing_ascii:
+            raise RuntimeError(f"Intel One Mono 缺少基本拉丁字符：{''.join(missing_ascii)}")
+        faces.append(("Intel One Mono", "normal", "400", intel_out))
+        print(f"Intel One Mono: 官方 woff2 直接复用, {intel_out.stat().st_size} bytes")
 
-        ebi_out = FONTS_DIR / "eb-garamond-italic-subset.woff2"
-        run_subset(args.eb_garamond_italic, eb_chars, ebi_out, "kern,liga,clig,calt,ccmp,locl,mark,mkmk", workdir)
-        faces.append(("EB Garamond", "italic", "400 800", ebi_out))
-        print(f"EB Garamond Italic: {len(eb_chars)} requested chars, {ebi_out.stat().st_size} bytes")
-
-        fira_static = instantiate_static(args.fira_code, workdir / "fira-code-regular.ttf", 400)
-        fira_out = FONTS_DIR / "fira-code-subset.woff2"
-        run_subset(fira_static, fira_chars, fira_out, "calt,ccmp,locl,mark,mkmk,kern,liga", workdir)
-        faces.append(("Fira Code", "normal", "400", fira_out))
-        print(f"Fira Code: {len(fira_chars)} requested chars, {fira_out.stat().st_size} bytes")
-
-    # 覆盖校验：全部 woff2 的 cmap 并集覆盖所有页面/文章/固定文案的非 ASCII 字符
-    union_cmap: set[int] = set()
-    for file in sorted(FONTS_DIR.glob("*.woff2")):
-        union_cmap |= cmap_set(file)
-    missing = sorted(ch for ch in required_cjk if ord(ch) not in union_cmap)
+    # 覆盖校验：文楷分片（含基本拉丁）覆盖所有页面/文章/固定文案字符；Intel 官方 woff2 覆盖基本拉丁
+    lxgw_cmap: set[int] = set()
+    for file in sorted(FONTS_DIR.glob("lxgw-wenkai-*.woff2")):
+        lxgw_cmap |= cmap_set(file)
+    missing = sorted(ch for ch in required_cjk if ord(ch) not in lxgw_cmap)
     if missing:
-        raise RuntimeError(f"子集缺字：{''.join(missing)}")
+        raise RuntimeError(f"文楷分片缺字：{''.join(missing)}")
+    union_cmap = set(lxgw_cmap) | intel_cmap
 
     lines = [
-        "/* 由 scripts/subset-fonts.py 生成：三字体子集 @font-face（按页面实际用字分片，均 <100KB） */",
+        "/* 由 scripts/subset-fonts.py 生成：文楷分片 + Intel One Mono 官方 woff2 @font-face（均 <100KB） */",
     ]
     for family, style, weight, path in faces:
         rel = f"../assets/fonts/{path.name}"
@@ -320,7 +269,7 @@ def main() -> int:
             ]
         )
     CSS_OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"写入 {CSS_OUT.relative_to(ROOT)}（{len(union_cmap)} 个字形映射，覆盖 {len(required_cjk)} 个页面汉字）")
+    print(f"写入 {CSS_OUT.relative_to(ROOT)}（{len(union_cmap)} 个字形映射，覆盖 {len(required_cjk)} 个页面字符）")
     return 0
 
 

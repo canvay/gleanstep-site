@@ -1,5 +1,5 @@
 ---
-// 字体:全站使用自托管子集化三字体(中文霞鹜文楷 A5 / 英文数字 EB Garamond / 代码 Fira Code)
+// 字体:中文与英文/数字使用自托管子集化霞鹜文楷(A5),代码使用 Intel One Mono
 import '../styles/global.css';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
@@ -78,12 +78,10 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
         const pageText = gatedEls.map((el) => el.textContent ?? '').join('');
         const codeEls = Array.from(document.querySelectorAll('pre, code, .astro-code'));
         const codeText = codeEls.map((el) => el.textContent ?? '').join('\n');
-        const hasItalic = document.querySelector('em, i') !== null;
         const requests = buildFontLoadRequests({
           text: pageText,
           hasCode: codeEls.length > 0,
           codeText,
-          hasItalic,
         });
 
         let settled = false;

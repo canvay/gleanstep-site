@@ -290,11 +290,10 @@ const DIORAMA_LOAD_TIMEOUT_MS = 8000;
     letter-spacing: 0.14em;
     line-height: 1.4;
     color: var(--color-fg-soft);
-    background: rgb(247 242 231 / 0.58);
+    /* HUD 与全站同一纯色底（不透明、无半透明叠加/毛玻璃） */
+    background: var(--color-bg);
     border: 1px solid rgb(44 44 42 / 0.14);
     border-radius: 3px;
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -325,10 +324,10 @@ const DIORAMA_LOAD_TIMEOUT_MS = 8000;
     border-color: var(--color-qing);
   }
 
-  /* 暗色「夜行山色」：半透明深墨底 + 浅灰字与描边（B4） */
+  /* 暗色「夜行山色」：纯色夜行底 + 浅灰字与描边（B4，底色随主题令牌） */
   :global(.dark) .diorama-hud-btn {
     color: var(--color-night-fg-soft);
-    background: rgb(16 25 34 / 0.62);
+    background: var(--color-bg);
     border-color: rgb(217 212 199 / 0.22);
   }
 

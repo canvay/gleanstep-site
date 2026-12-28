@@ -11,8 +11,8 @@ const allCss = `${fontFacesCss}\n${globalCss}`;
 
 const subsets = readdirSync(fontsDir).filter((name) => name.endsWith('.woff2')).sort();
 
-test('三字体子集均为合法 woff2，且每个子集体积 < 100KB', () => {
-  assert.ok(subsets.length >= 4, `应至少包含文楷分片 + EB Garamond + Fira Code，实际 ${subsets.join(', ')}`);
+test('两字体子集均为合法 woff2，且每个子集体积 < 100KB', () => {
+  assert.ok(subsets.length >= 3, `应至少包含文楷分片 + Intel One Mono，实际 ${subsets.join(', ')}`);
   for (const name of subsets) {
     const file = join(fontsDir, name);
     const buf = readFileSync(file);
@@ -21,26 +21,27 @@ test('三字体子集均为合法 woff2，且每个子集体积 < 100KB', () => 
   }
 });
 
-test('包含中文霞鹜文楷分片、英文/数字 EB Garamond（含斜体）与代码 Fira Code 子集', () => {
-  assert.ok(subsets.some((n) => n.startsWith('lxgw-wenkai-')), '缺少霞鹜文楷分片子集');
+test('包含霞鹜文楷页面分片与 Intel One Mono 代码子集，已移除 EB Garamond / Fira Code', () => {
   assert.ok(subsets.filter((n) => n.startsWith('lxgw-wenkai-')).length >= 2, '文楷应按页面拆成多个 <100KB 分片');
-  assert.ok(subsets.includes('eb-garamond-subset.woff2'), '缺少 EB Garamond 常规子集');
-  assert.ok(subsets.includes('eb-garamond-italic-subset.woff2'), '缺少 EB Garamond 斜体子集');
-  assert.ok(subsets.includes('fira-code-subset.woff2'), '缺少 Fira Code 子集');
+  assert.ok(subsets.includes('intel-one-mono.woff2'), '缺少 Intel One Mono 官方 woff2');
+  assert.equal(subsets.some((n) => /eb-garamond|fira-code/.test(n)), false, '不应残留 EB Garamond / Fira Code 子集');
   assert.equal(existsSync(join(fontsDir, 'lxgw-wenkai-subset.woff2')), false, '旧的单体文楷子集应被分片替换');
 });
 
-test('OFL 许可记录覆盖三款字体', () => {
-  for (const name of ['OFL.txt', 'OFL-EBGaramond.txt', 'OFL-FiraCode.txt']) {
+test('OFL 许可记录覆盖文楷与 Intel One Mono', () => {
+  for (const name of ['OFL.txt', 'OFL-IntelOneMono.txt']) {
     const file = join(fontsDir, name);
     assert.equal(existsSync(file), true, `缺少许可文件 ${name}`);
     const text = readFileSync(file, 'utf8');
     assert.match(text, /SIL Open Font License/i, `${name} 不是 OFL 许可文本`);
   }
+  assert.match(readFileSync(join(fontsDir, 'OFL-IntelOneMono.txt'), 'utf8'), /Intel One Mono/i);
+  assert.equal(existsSync(join(fontsDir, 'OFL-EBGaramond.txt')), false, '应移除 EB Garamond 许可文件');
+  assert.equal(existsSync(join(fontsDir, 'OFL-FiraCode.txt')), false, '应移除 Fira Code 许可文件');
 });
 
-test('@font-face 接入三字体：font-display: swap、unicode-range 分片、Shiki 代码字体变量', () => {
-  for (const family of ['LXGW WenKai', 'EB Garamond', 'Fira Code']) {
+test('@font-face 仅接入文楷与 Intel One Mono，Shiki 代码字体使用 Intel One Mono 变量', () => {
+  for (const family of ['LXGW WenKai', 'Intel One Mono']) {
     const faces = [...fontFacesCss.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]);
     const familyFaces = faces.filter((body) => body.includes(`font-family: '${family}'`) || body.includes(`font-family: "${family}"`));
     assert.ok(familyFaces.length > 0, `缺少 ${family} @font-face`);
@@ -52,17 +53,18 @@ test('@font-face 接入三字体：font-display: swap、unicode-range 分片、S
   const lxgwFaces = [...fontFacesCss.matchAll(/@font-face\s*\{[^}]*font-family:\s*'LXGW WenKai'[^}]*\}/g)];
   assert.ok(lxgwFaces.length >= 2, '文楷应按字符分片声明多个 unicode-range @font-face');
   assert.ok(lxgwFaces.every((m) => /unicode-range:/.test(m[0])), '文楷分片缺少 unicode-range');
+  assert.doesNotMatch(allCss, /EB Garamond|Fira Code/, 'CSS 不应残留 EB Garamond / Fira Code 口径');
 
   const sans = globalCss.match(/--font-sans:\s*([^;}]+)/)?.[1] ?? '';
-  assert.match(sans, /^'EB Garamond',\s*'LXGW WenKai'/, '--font-sans 应 EB Garamond 在前、LXGW WenKai 随后');
-  assert.doesNotMatch(sans, /sans-serif|system-ui|-apple-system|Segoe UI/i, '字体栈不应回退系统无衬线');
+  assert.match(sans, /^'LXGW WenKai'/, '--font-sans 应以 LXGW WenKai 开头（中英文/数字统一）');
+  assert.doesNotMatch(sans, /EB Garamond|sans-serif|system-ui|-apple-system|Segoe UI/i, '字体栈不应含 EB Garamond 或系统无衬线');
   const mono = globalCss.match(/--font-mono:\s*([^;}]+)/)?.[1] ?? '';
-  assert.match(mono, /^'Fira Code'/, '--font-mono 应以 Fira Code 开头');
-  assert.match(allCss, /\.astro-code[^{]*\{[^}]*font-family:\s*var\(--font-mono\)/, 'Shiki 代码块未接入 Fira Code 变量');
+  assert.match(mono, /^'Intel One Mono'/, '--font-mono 应以 Intel One Mono 开头');
+  assert.match(allCss, /\.astro-code[^{]*\{[^}]*font-family:\s*var\(--font-mono\)/, 'Shiki 代码块未接入 Intel One Mono 变量');
 });
 
 test('回退字体使用 size-adjust / ascent-override / descent-override 对齐度量控制 CLS', () => {
-  for (const family of ['EB Garamond Fallback', 'LXGW WenKai Fallback', 'Fira Code Fallback']) {
+  for (const family of ['LXGW WenKai Fallback', 'Intel One Mono Fallback']) {
     const face = [...allCss.matchAll(/@font-face\s*\{([^}]*)\}/g)]
       .map((m) => m[1])
       .find((body) => body.includes(`font-family: '${family}'`));

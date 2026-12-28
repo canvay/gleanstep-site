@@ -9,32 +9,6 @@
  * 用 size-adjust / ascent-override / descent-override / line-gap-override
  * 对齐目标字体度量，控制等待期与 swap 时的 CLS。
  */
-@font-face {
-  font-family: 'EB Garamond Fallback';
-  src: local('Georgia'), local('Times New Roman'), local('Times');
-  font-style: normal;
-  font-weight: 400 800;
-  font-display: swap;
-  size-adjust: 90.08%;
-  ascent-override: 100.7%;
-  descent-override: 29.8%;
-  line-gap-override: 0%;
-  unicode-range: U+0020-007E, U+00A0-00FF, U+2010-2027, U+2030-205E, U+20AC, U+2122;
-}
-
-@font-face {
-  font-family: 'EB Garamond Fallback';
-  src: local('Georgia Italic'), local('Times New Roman Italic'), local('Georgia'), local('Times New Roman');
-  font-style: italic;
-  font-weight: 400 800;
-  font-display: swap;
-  size-adjust: 87.25%;
-  ascent-override: 100.7%;
-  descent-override: 29.8%;
-  line-gap-override: 0%;
-  unicode-range: U+0020-007E, U+00A0-00FF, U+2010-2027, U+2030-205E, U+20AC, U+2122;
-}
-
 /* 霞鹜文楷:全角汉字宽度 1em,与楷体一致;度量取 LXGW WenKai v1.530 hhea(928/-256) */
 @font-face {
   font-family: 'LXGW WenKai Fallback';
@@ -48,28 +22,27 @@
   line-gap-override: 0%;
 }
 
-/* Fira Code:以 Consolas 度量对齐(Fira Code hhea 1980/-644 @ upm 2000) */
+/* Intel One Mono:以 Consolas 度量对齐(Intel One Mono hhea 1020/-360 @ upm 1000) */
 @font-face {
-  font-family: 'Fira Code Fallback';
+  font-family: 'Intel One Mono Fallback';
   src: local('Consolas'), local('Menlo'), local('Monaco'), local('Courier New');
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  size-adjust: 109.13%;
-  ascent-override: 99%;
-  descent-override: 32.2%;
+  size-adjust: 111.68%;
+  ascent-override: 102%;
+  descent-override: 36%;
   line-gap-override: 0%;
 }
 
 @theme {
-  /* 中文全站霞鹜文楷;英文/数字优先 EB Garamond;回退为度量对齐系统字体与楷体/宋体/衬线,不使用系统无衬线(A5) */
-  --font-sans: 'EB Garamond', 'LXGW WenKai', 'EB Garamond Fallback', 'LXGW WenKai Fallback', 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'Songti SC', 'Noto Serif SC', Georgia, serif;
-  /* 代码字体: Fira Code(连字), 回退度量对齐等宽字体与文楷(代码注释汉字) */
-  --font-mono: 'Fira Code', 'LXGW WenKai', 'Fira Code Fallback', 'LXGW WenKai Fallback', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  /* 中文与英文/数字统一使用霞鹜文楷(A5);回退为度量对齐楷体/宋体/系统衬线,不使用系统无衬线 */
+  --font-sans: 'LXGW WenKai', 'LXGW WenKai Fallback', 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+  /* 代码字体: Intel One Mono,回退度量对齐等宽字体与文楷(代码注释汉字) */
+  --font-mono: 'Intel One Mono', 'Intel One Mono Fallback', 'LXGW WenKai', 'LXGW WenKai Fallback', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
 
   /* ---- 明:宣纸米白 / 墨黑 / 朱砂 ---- */
-  --color-bg: #f7f2e7; /* 宣纸 */
-  --color-bg-2: #efe7d5; /* 纸之暗纹 */
+  --color-bg: #f7f2e7; /* 宣纸(全站唯一背景纯色) */
   --color-fg: #2c2c2a; /* 墨黑(与 logo 同色) */
   --color-fg-soft: #55534e;
   --color-fg-faint: #8a877f;
@@ -83,8 +56,7 @@
   --color-gold: #c9a227; /* 与 logo 同色 */
 
   /* ---- 暗:「夜行山色」 ---- */
-  --color-night-bg: #101922; /* 深墨色:左右栏与全站统一(B10) */
-  --color-night-bg-2: #16222e;
+  --color-night-bg: #101922; /* 深墨色:全站唯一背景纯色(B10) */
   --color-night-fg: #d9d4c7;
   --color-night-fg-soft: #a5a193;
   --color-night-fg-faint: #716e64;
@@ -96,7 +68,6 @@
 /* 暗色令牌覆盖(Tailwind v4 的工具类引用的是 CSS 变量,运行时即可切换) */
 :root.dark {
   --color-bg: var(--color-night-bg);
-  --color-bg-2: var(--color-night-bg-2);
   --color-fg: var(--color-night-fg);
   --color-fg-soft: var(--color-night-fg-soft);
   --color-fg-faint: var(--color-night-fg-faint);
@@ -108,15 +79,10 @@
   --color-gold: var(--color-night-gold);
 }
 
-/* 布局骨架令牌(参照原型 v3)与底纹色 */
+/* 布局骨架令牌(参照原型 v3) */
 :root {
   --page-gutter: clamp(48px, 6vw, 96px);
   --header-height: 60px;
-  --bg-wash: rgb(239 231 213 / 0.55); /* 宣纸底纹晕染 */
-}
-
-:root.dark {
-  --bg-wash: rgb(22 34 46 / 0.5); /* 夜行山色底纹晕染 */
 }
 
 @media (max-width: 767px) {
@@ -137,6 +103,7 @@
   }
 
   body {
+    /* 全站背景单一纯色(亮 #f7f2e7 / 暗 #101922),不分层、不加底纹 */
     background-color: var(--color-bg);
     color: var(--color-fg);
     font-family: var(--font-sans);
@@ -144,8 +111,6 @@
     transition:
       background-color 0.4s ease,
       color 0.4s ease;
-    /* 宣纸底纹:极淡的径向晕染(全站同一底,左右栏透明融画无接缝) */
-    background-image: radial-gradient(ellipse 120% 80% at 50% -10%, var(--bg-wash), transparent 70%);
   }
 
   /* 朱砂只给提灯与印章入口(见设计规范);选中态用黛青 */
@@ -165,15 +130,15 @@ html.fonts-pending [data-font-gate] {
   visibility: hidden;
 }
 
-/* Shiki 代码字体：Fira Code（配合高亮主题） */
+/* Shiki 代码字体：Intel One Mono（配合高亮主题） */
 .astro-code {
   font-family: var(--font-mono);
 }
 
-/* Shiki 双主题：亮态取 --shiki-light* CSS 变量，暗态由 html.dark 切换至 --shiki-dark*，
-   代码块背景与文字都随主题令牌走，不写死单色 */
+/* Shiki 双主题：亮态取 --shiki-light* CSS 变量，暗态由 html.dark 切换至 --shiki-dark*；
+   代码块背景收敛为全站单一纯色 --color-bg，仅文字/高亮随主题令牌切换 */
 .astro-code {
-  background-color: var(--shiki-light-bg) !important;
+  background-color: var(--color-bg) !important;
 }
 
 .astro-code,
@@ -182,10 +147,6 @@ html.fonts-pending [data-font-gate] {
   font-style: var(--shiki-light-font-style);
   font-weight: var(--shiki-light-font-weight);
   text-decoration: var(--shiki-light-text-decoration);
-}
-
-:root.dark .astro-code {
-  background-color: var(--shiki-dark-bg) !important;
 }
 
 :root.dark .astro-code,
