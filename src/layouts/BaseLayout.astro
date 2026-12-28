@@ -1,9 +1,10 @@
 ---
-// 字体:全站使用自托管子集化霞鹜文楷 LXGW WenKai(A5)
+// 字体:全站使用自托管子集化三字体(中文霞鹜文楷 A5 / 英文数字 EB Garamond / 代码 Fira Code)
 import '../styles/global.css';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import { BASE } from '../lib/base';
+import { FONT_GATE_TIMEOUT_MS } from '../lib/font-gate';
 
 interface Props {
   title: string;
@@ -22,13 +23,23 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
     <meta name="description" content={description} />
     <link rel="icon" type="image/svg+xml" href={`${BASE}logos/gleanstep-logo-favicon.svg`} />
 
-    <!-- 首屏防闪烁:渲染前先定明暗 -->
-    <script is:inline>
+    <!-- 渲染前:定明暗、标记 JS 可用，并加字体门禁类（无 JS 时不会执行，文本默认可见） -->
+    <script is:inline define:vars={{ FONT_GATE_TIMEOUT_MS }}>
       (() => {
+        const root = document.documentElement;
+        root.classList.add('js');
         try {
           const saved = localStorage.getItem('theme');
           const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-          document.documentElement.classList.toggle('dark', dark);
+          root.classList.toggle('dark', dark);
+        } catch {}
+        try {
+          if ('fonts' in document && document.fonts) {
+            root.classList.add('fonts-pending');
+            const reveal = () => root.classList.remove('fonts-pending');
+            const timeoutId = window.setTimeout(reveal, FONT_GATE_TIMEOUT_MS);
+            window.__gleanstepFontGate = { reveal, timeoutId };
+          }
         } catch {}
       })();
     </script>
@@ -39,6 +50,8 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
     <SiteFooter />
 
     <script>
+      import { buildFontLoadRequests } from '../lib/font-gate';
+
       const btn = document.getElementById('theme-toggle');
       btn?.addEventListener('click', () => {
         const dark = document.documentElement.classList.toggle('dark');
@@ -46,6 +59,51 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
           localStorage.setItem('theme', dark ? 'dark' : 'light');
         } catch {}
       });
+
+      /* 字体门禁：加载当前页面实际用字所需字体；就绪/失败/3 秒超时后直接显示文本（无淡入） */
+      interface FontGateHandle {
+        reveal: () => void;
+        timeoutId: number;
+      }
+      const root = document.documentElement;
+      const gate = (window as unknown as { __gleanstepFontGate?: FontGateHandle }).__gleanstepFontGate;
+      const revealText = () => {
+        if (gate) window.clearTimeout(gate.timeoutId);
+        root.classList.remove('fonts-pending');
+      };
+
+      if (root.classList.contains('fonts-pending') && typeof document.fonts?.load === 'function') {
+        const fonts = document.fonts;
+        const gatedEls = Array.from(document.querySelectorAll('[data-font-gate]'));
+        const pageText = gatedEls.map((el) => el.textContent ?? '').join('');
+        const codeEls = Array.from(document.querySelectorAll('pre, code, .astro-code'));
+        const codeText = codeEls.map((el) => el.textContent ?? '').join('\n');
+        const hasItalic = document.querySelector('em, i') !== null;
+        const requests = buildFontLoadRequests({
+          text: pageText,
+          hasCode: codeEls.length > 0,
+          codeText,
+          hasItalic,
+        });
+
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          fonts.removeEventListener('loadingerror', finish);
+          revealText();
+        };
+
+        fonts.addEventListener('loadingerror', finish);
+        const loads = requests.map(({ font, text }) => fonts.load(font, text));
+        Promise.allSettled(loads)
+          .then(async (results) => {
+            if (results.some((result) => result.status === 'rejected')) return finish();
+            await fonts.ready;
+            finish();
+          })
+          .catch(finish);
+      }
     </script>
   </body>
 </html>

@@ -848,33 +848,116 @@ check('暗色「夜行山色」底色统一为 #101922，亮暗令牌齐全', ()
   if (!/background-color:\s*var\(--color-bg\)/.test(css)) throw new Error('body 未使用 --color-bg');
 });
 
-// ---------- 字体 ----------
-const fontFile = fontFiles[0];
-check('产物包含自托管 woff2 霞鹜文楷', () => {
-  if (!fontFile) throw new Error('dist 中没有 .woff2');
-  const buf = readFileSync(fontFile);
-  if (buf.subarray(0, 4).toString('ascii') !== 'wOF2') throw new Error(`${relative(dist, fontFile)} 不是合法 woff2`);
-  if (buf.length < 10_000) throw new Error('woff2 体积异常过小');
+// ---------- 字体（Issue #29：三字体资产与全站加载门禁） ----------
+const lxgwFontFiles = fontFiles.filter((f) => /lxgw-wenkai-/.test(f));
+const ebFontFiles = fontFiles.filter((f) => /eb-garamond/.test(f));
+const firaFontFiles = fontFiles.filter((f) => /fira-code/.test(f));
+
+check('产物包含三字体自托管 woff2 子集（文楷分片 + EB Garamond 常规/斜体 + Fira Code），每个 < 100KB', () => {
+  if (!fontFiles.length) throw new Error('dist 中没有 .woff2');
+  for (const file of fontFiles) {
+    const buf = readFileSync(file);
+    if (buf.subarray(0, 4).toString('ascii') !== 'wOF2') throw new Error(`${relative(dist, file)} 不是合法 woff2`);
+    if (buf.length < 10_000) throw new Error(`${relative(dist, file)} 体积异常过小`);
+    if (statSync(file).size >= 100 * 1024) {
+      throw new Error(`${relative(dist, file)} 体积 ${statSync(file).size} 超过 100KB 目标`);
+    }
+  }
+  if (lxgwFontFiles.length < 2) throw new Error(`霞鹜文楷应按页面拆成多个分片，实际 ${lxgwFontFiles.length} 个`);
+  if (!ebFontFiles.some((f) => /eb-garamond-subset\./.test(f))) throw new Error('缺少 EB Garamond 常规子集');
+  if (!ebFontFiles.some((f) => /eb-garamond-italic-subset\./.test(f))) throw new Error('缺少 EB Garamond 斜体子集');
+  if (!firaFontFiles.length) throw new Error('缺少 Fira Code 子集');
 });
 
-check('样式以 LXGW WenKai 为主字体且引用 woff2', () => {
-  if (!/@font-face\s*\{[^}]*font-family:\s*['"]?LXGW WenKai['"]?/.test(css)) {
-    throw new Error('缺少 LXGW WenKai @font-face');
+check('CSS 接入三字体 @font-face / 字体栈 / Shiki 代码字体与度量对齐回退', () => {
+  const faces = [...cssAll.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]);
+  const familyRe = (family) => new RegExp(`font-family:\\s*["']?${family}["']?\\s*;`);
+  for (const family of ['LXGW WenKai', 'EB Garamond', 'Fira Code']) {
+    const familyFaces = faces.filter((body) => familyRe(family).test(body));
+    if (!familyFaces.length) throw new Error(`缺少 ${family} @font-face`);
+    for (const body of familyFaces) {
+      if (!/font-display:\s*swap/.test(body)) throw new Error(`${family} @font-face 缺少 font-display: swap`);
+      if (!/\.woff2/.test(body)) throw new Error(`${family} @font-face 未引用 woff2`);
+    }
   }
-  if (!/@font-face\s*\{[^}]*src:\s*url\([^)]*\.woff2[^)]*\)/.test(css)) {
-    throw new Error('@font-face 未引用 woff2');
+  const lxgwFaces = faces.filter((body) => familyRe('LXGW WenKai').test(body));
+  if (lxgwFaces.some((body) => !/unicode-range:/.test(body))) {
+    throw new Error('文楷分片 @font-face 缺少 unicode-range');
+  }
+  const ebStyles = faces.filter((body) => familyRe('EB Garamond').test(body));
+  if (!ebStyles.some((body) => /font-style:\s*normal/.test(body)) || !ebStyles.some((body) => /font-style:\s*italic/.test(body))) {
+    throw new Error('EB Garamond 应同时提供常规与斜体 @font-face');
+  }
+  for (const family of ['EB Garamond Fallback', 'LXGW WenKai Fallback', 'Fira Code Fallback']) {
+    const face = faces.find((body) => body.includes(family));
+    if (!face) throw new Error(`缺少度量对齐回退字体 ${family}`);
+    for (const prop of ['size-adjust', 'ascent-override', 'descent-override', 'line-gap-override']) {
+      if (!new RegExp(`${prop}:\\s*[\\d.]+%`).test(face)) throw new Error(`${family} 缺少 ${prop}`);
+    }
   }
   const stack = css.match(/--font-sans:\s*([^;}]+)/)?.[1] ?? '';
-  if (!/^['"]?LXGW WenKai['"]?/.test(stack)) throw new Error(`--font-sans 主字体不是 LXGW WenKai：${stack}`);
+  if (!/^["']?EB Garamond["']?,\s*["']?LXGW WenKai["']?/.test(stack)) {
+    throw new Error(`--font-sans 应为 EB Garamond 优先、LXGW WenKai 随后：${stack}`);
+  }
   if (/sans-serif|system-ui|-apple-system|Segoe UI/i.test(stack)) {
     throw new Error(`字体栈含系统无衬线回退：${stack}`);
   }
+  const mono = css.match(/--font-mono:\s*([^;}]+)/)?.[1] ?? '';
+  if (!/^["']?Fira Code["']?/.test(mono)) throw new Error(`--font-mono 主字体不是 Fira Code：${mono}`);
   if (!/font-family:\s*var\(--font-sans\)/.test(css)) throw new Error('未将 --font-sans 应用到站点');
+  if (!/\.astro-code[^{]*\{[^}]*font-family:\s*var\(--font-mono\)/.test(css)) {
+    throw new Error('Shiki 代码块未接入 Fira Code 变量');
+  }
+  for (const selector of ['.year-link', '.post-date', '.year-heading', '.article-date']) {
+    const re = new RegExp(`\\${selector}[^{}]*\\{[^}]*font-family:\\s*var\\(--font-sans\\)`);
+    if (!re.test(css)) throw new Error(`${selector} 日期/数字应使用 EB Garamond（--font-sans）而非代码字体`);
+  }
 });
 
-// ---------- 字体字符覆盖（有 fontTools 时执行） ----------
-check('woff2 覆盖构建产物实际用到的全部字符', () => {
-  if (!fontFile) throw new Error('无字体文件');
+check('全站字体加载门禁：JS 等待期隐藏留白无动效、3 秒超时、无 JS 默认可见', () => {
+  for (const [file, html] of htmlByFile) {
+    const rel = toPosixPath(relative(dist, file));
+    const head = html.match(/<head\b[^>]*>[\s\S]*?<\/head>/)?.[0] ?? '';
+    if (!/classList\.add\('fonts-pending'\)/.test(head)) throw new Error(`${relative(dist, file)} head 缺少字体门禁类添加脚本`);
+    if (!/FONT_GATE_TIMEOUT_MS\s*=\s*3000/.test(head)) throw new Error(`${relative(dist, file)} 字体门禁超时不是 3000ms`);
+    if (!/classList\.add\('js'\)/.test(head)) throw new Error(`${relative(dist, file)} 缺少 js 可用标记`);
+    if (!/<nav\b[^>]*data-font-gate/.test(html)) throw new Error(`${relative(dist, file)} 顶栏导航未纳入字体门禁`);
+    if (!/<span\b[^>]*bottom-note-left[^>]*data-font-gate/.test(html)
+        || !/<span\b[^>]*bottom-note-right[^>]*data-font-gate/.test(html)) {
+      throw new Error(`${relative(dist, file)} 页脚落款未纳入字体门禁`);
+    }
+    if (rel === 'index.html') {
+      if (!/<h1\b[^>]*data-site-title[^>]*data-font-gate/.test(html)
+          || !/<p\b[^>]*data-tagline[^>]*data-font-gate/.test(html)) {
+        throw new Error('首页左栏站名/tagline 未纳入字体门禁');
+      }
+    } else if (!/<main\b[^>]*data-font-gate/.test(html)) {
+      throw new Error(`${relative(dist, file)} 正文未纳入字体门禁`);
+    }
+  }
+  const pendingRule = css.match(/html\.fonts-pending\s+\[data-font-gate\]\s*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/visibility:\s*hidden/.test(pendingRule)) throw new Error('等待期文本未隐藏');
+  if (/animation:|transition:|opacity:/.test(pendingRule)) throw new Error('等待期文本不应有占位动效或淡入');
+  if (!/html\.fonts-pending \[data-font-gate\]\{visibility:hidden\}/.test(css)) {
+    throw new Error('缺少仅 JS 生效的字体门禁隐藏规则（无 JS 时默认可见）');
+  }
+  if (/(?<!fonts-pending\s)\[data-font-gate\][^{}]*\{[^}]*visibility:\s*hidden/.test(css)) {
+    throw new Error('存在不依赖 html.fonts-pending 的文本隐藏规则，破坏无 JS 兜底');
+  }
+  const seal = home.match(/<a\b[^>]*data-seal[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
+  if (!seal) throw new Error('首页缺少印章');
+  if (seal.includes('data-font-gate')) throw new Error('印章不应纳入字体门禁（不受影响）');
+  const allScriptText = `${jsText}\n${[...htmlByFile.values()]
+    .flatMap((html) => [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]))
+    .join('\n')}`;
+  for (const needle of ['LXGW WenKai', 'EB Garamond', 'Fira Code', 'loadingerror', 'fonts-pending']) {
+    if (!allScriptText.includes(needle)) throw new Error(`字体门禁脚本缺少 ${needle}`);
+  }
+});
+
+// ---------- 字体字符覆盖（有 fontTools 时执行：校验全部分片子集并集） ----------
+check('woff2 子集并集覆盖构建产物与文章源用到的全部字符', () => {
+  if (!fontFiles.length) throw new Error('无字体文件');
   const allHtml = htmlFiles.map((f) => readFileSync(f, 'utf8')).join('\n');
   const text = allHtml
     .replace(/<script\b[\s\S]*?<\/script>/gi, '')
@@ -906,14 +989,126 @@ check('woff2 覆盖构建产物实际用到的全部字符', () => {
   if (!py) return 'skip';
   const pyArgs = [
     '-c',
-    'import sys,json; from fontTools.ttLib import TTFont; f=TTFont(sys.argv[1]); print(json.dumps(sorted(f.getBestCmap().keys())))',
-    fontFile,
+    'import sys,json; from fontTools.ttLib import TTFont\nc=set()\nfor p in sys.argv[1:]:\n    c.update(TTFont(p).getBestCmap().keys())\nprint(json.dumps(sorted(c)))',
+    ...fontFiles,
   ];
   const res = spawnSync(py, pyArgs, { encoding: 'utf8', env: process.env });
   if (res.status !== 0) throw new Error(`fontTools 读取失败：${res.stderr?.trim()}`);
   const cmap = new Set(JSON.parse(res.stdout));
   const missing = reqArr.filter((ch) => !cmap.has(ch.codePointAt(0)));
-  if (missing.length) throw new Error(`woff2 缺字：${missing.join('')}`);
+  if (missing.length) throw new Error(`woff2 子集缺字：${missing.join('')}`);
+});
+
+// ---------- Issue #29：首页 diorama 局部加载动效 ----------
+check('diorama 右栏局部加载：融画留白 + 极淡墨指示，HUD/场景就绪后仅 opacity 淡入 250ms', () => {
+  for (const hook of ['data-diorama-root', 'data-diorama-live', 'data-diorama-canvas', 'data-diorama-loader', 'data-diorama-hud', 'data-diorama-hint']) {
+    if (!home.includes(hook)) throw new Error(`首页缺少 ${hook}`);
+  }
+  if (!/<div\b[^>]*data-diorama-root[^>]*data-state="loading"/.test(home)) {
+    throw new Error('diorama 初始状态应为 loading');
+  }
+  const liveBlock = home.match(/<div\b[^>]*data-diorama-live[^>]*>([\s\S]*?)<div\b[^>]*data-diorama-loader/)?.[1] ?? '';
+  for (const hook of ['data-diorama-canvas', 'data-diorama-hud', 'data-diorama-hint']) {
+    if (!liveBlock.includes(hook)) throw new Error(`${hook} 应位于 diorama-live 幕层内（就绪前统一隐藏）`);
+  }
+  const loaderRule = ruleBodies('.diorama-loader').join(' ');
+  if (!/background:\s*(?:transparent|0 0|none)/.test(loaderRule)) throw new Error('加载占位应为融画留白（透明同底）');
+  if (!/border:\s*0/.test(loaderRule) || !/border-radius:\s*0/.test(loaderRule) || !/box-shadow:\s*none/.test(loaderRule)) {
+    throw new Error('加载占位不得有硬边框/圆角/投影（B2）');
+  }
+  if (!/\.diorama-root[^}]*\[data-state=(?:loading|['"]loading['"])\][^{]*\.diorama-loader[^{]*\{[^}]*display:\s*flex/.test(css)) {
+    throw new Error('loading 状态应显示加载指示');
+  }
+  const liveRule = ruleBodies('.diorama-live').join(' ');
+  if (!/visibility:\s*hidden/.test(liveRule)) throw new Error('场景与 HUD 就绪前应对焦点/辅助技术隐藏');
+  if (!/opacity:\s*0/.test(liveRule)) throw new Error('场景与 HUD 就绪前应隐藏');
+  if (!/pointer-events:\s*none/.test(liveRule)) throw new Error('场景与 HUD 就绪前不应可交互');
+  if (!/transition:\s*opacity\s+(?:0?\.25s|250ms)/.test(liveRule)) {
+    throw new Error('场景与 HUD 就绪淡入应为 200–300ms 仅 opacity 过渡');
+  }
+  if (/transform|animation/.test(liveRule)) throw new Error('场景与 HUD 就绪淡入只允许 opacity');
+  if (!/\.diorama-root[^}]*\[data-state=ready\][^{]*\.diorama-live[^{]*\{[^}]*opacity:\s*1/.test(css)) {
+    throw new Error('ready 状态应显示场景与 HUD');
+  }
+  if (!/\.diorama-root[^}]*\[data-state=ready\][^{]*\.diorama-live[^{]*\{[^}]*visibility:\s*visible/.test(css)) {
+    throw new Error('ready 状态应恢复可见性');
+  }
+  if (!/\.diorama-loader-mark[^{]*\{[^}]*animation:/.test(css)) throw new Error('缺少极淡墨加载指示动画');
+});
+
+check('diorama 失败/超时/无 JS 回落 B6 静帧终态（内联 SVG，山/阶/少年完整，无破图空白）', () => {
+  const fallback = home.match(/<div\b[^>]*data-diorama-fallback[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+  if (!fallback) throw new Error('缺少 data-diorama-fallback 静帧回落');
+  for (const hook of ['data-fallback-mountain', 'data-fallback-steps', 'data-fallback-hero']) {
+    if (!fallback.includes(hook)) throw new Error(`静帧回落缺少 ${hook}`);
+  }
+  if (!/<svg\b/.test(fallback)) throw new Error('静帧回落应为内联 SVG（不依赖外部图片）');
+  if (/<img\b/.test(fallback)) throw new Error('静帧回落不得使用外部图片（避免破图）');
+  if (!/\.diorama-root[^}]*\[data-state=fallback\][^{]*\.diorama-fallback[^{]*\{[^}]*display:\s*block/.test(css)) {
+    throw new Error('fallback 状态应显示静帧终态');
+  }
+  if (!/html:not\(\.js\)\s+\.diorama-root[^{]*\.diorama-loader[^{]*\{[^}]*display:\s*none/.test(css)
+      || !/html:not\(\.js\)\s+\.diorama-root[^{]*\.diorama-fallback[^{]*\{[^}]*display:\s*block/.test(css)) {
+    throw new Error('无 JS 时应隐藏加载指示并显示 B6 静帧终态');
+  }
+  if (!/DIORAMA_LOAD_TIMEOUT_MS\s*=\s*8000/.test(home)) throw new Error('缺少 diorama 加载超时兜底');
+  const controller = jsFiles.find((f) => /ImmortalDiorama\.astro/.test(f));
+  if (!controller) throw new Error('缺少 diorama 按需加载控制器脚本');
+  const controllerText = readFileSync(controller, 'utf8');
+  if (!/import\(/.test(controllerText) || !/\.catch\(/.test(controllerText) || !/fail\(\)/.test(controllerText)) {
+    throw new Error('diorama 加载失败应捕获并回落静帧终态');
+  }
+  if (!/__gleanstepDiorama/.test(home)) {
+    throw new Error('缺少 diorama 就绪/失败状态接口');
+  }
+});
+
+check('diorama 首帧符合 B6（fade=1、山/阶/少年完整，无半透明入场过渡）', () => {
+  if (!/travelTime = STATIC_TIME;\s*updateHero\(travelTime, 0, isStaticFrame\(\)\)/.test(dioramaSrc)) {
+    throw new Error('首帧应从 STATIC_TIME（fade=1 静帧终态）开始渲染，而非 u=0 半透明入场');
+  }
+  if (!/renderer\.render\(scene, camera\);\s*if \(!isStaticFrame\(\)\) startLoop\(\)/.test(dioramaSrc)) {
+    throw new Error('首帧应同步渲染完整画面后再启动主循环');
+  }
+  if (!/btnPause\.querySelector\('\[data-hud-label\]'\)/.test(dioramaSrc)) {
+    throw new Error('HUD 暂停文案更新应保留字体门禁标签节点');
+  }
+});
+
+check('diorama 与字体门禁并行：互不阻塞，加载中切主题不重置加载流程', () => {
+  if (/html\.fonts-pending[^{]*\[data-diorama-root\]/.test(css)) {
+    throw new Error('diorama 不应被字体门禁隐藏/阻塞');
+  }
+  const gateCss = css.match(/html\.fonts-pending \[data-font-gate\]\s*\{[^}]*\}/)?.[0] ?? '';
+  if (gateCss.includes('diorama-root')) throw new Error('字体门禁不应作用于 diorama 容器');
+  if (!/root\.dataset\.state !== 'loading'/.test(home)) {
+    throw new Error('diorama 状态机应只从 loading 迁移一次，主题切换不重跑加载');
+  }
+  const themeObserver = dioramaSrc.match(/syncTheme[\s\S]{0,400}MutationObserver/);
+  if (!themeObserver) throw new Error('diorama 主题联动应仅同步颜色，不重置加载状态');
+  for (const token of ['var(--color-fg-faint)', 'var(--color-fg-soft)', 'var(--color-ochre)', 'var(--color-qing)']) {
+    if (!css.includes(token)) throw new Error(`diorama 占位/指示/HUD/回退缺少主题令牌 ${token}`);
+  }
+});
+
+check('reduced-motion 与移动端静帧保留就绪门禁、取消淡入过渡', () => {
+  if (!/\.diorama-live\[[^\]]*\]\s*\{[^}]*transition:\s*none/.test(mobileCss)) {
+    throw new Error('移动端静帧应取消场景/HUD 淡入过渡');
+  }
+  if (!/\.diorama-live\[[^\]]*\]\s*\{[^}]*transition:\s*none/.test(reducedMotionCss)) {
+    throw new Error('reduced-motion 应取消场景/HUD 淡入过渡');
+  }
+  if (!/\.diorama-loader-mark\[[^\]]*\]\s*\{[^}]*animation:\s*none/.test(reducedMotionCss)) {
+    throw new Error('reduced-motion 应关闭加载指示动画');
+  }
+  if (!/\.diorama-root[^}]*\[data-state=loading\][^{]*\.diorama-loader/.test(css)
+      || !/\.diorama-root[^}]*\[data-state=ready\][^{]*\.diorama-live/.test(css)) {
+    throw new Error('reduced-motion/移动端仍应保留就绪门禁（ready 才显示）');
+  }
+  const mobileHud = mobileCss.match(/\.diorama-hud-btn\[[^\]]*\]\s*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/border-radius:\s*999px/.test(mobileHud) || !/font-size:\s*11px/.test(mobileHud)) {
+    throw new Error('移动端 HUD 应保持右下极简小胶囊（B4）');
+  }
 });
 
 // ---------- 输出 ----------

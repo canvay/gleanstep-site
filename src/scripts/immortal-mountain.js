@@ -1895,8 +1895,9 @@ let ambientOn = !isStaticFrame();
 const btnPause = document.getElementById('btnPause');
 const btnBoost = document.getElementById('btnBoost');
 
+const btnPauseLabel = btnPause.querySelector('[data-hud-label]') ?? btnPause;
 function syncPauseBtn() {
-  btnPause.textContent = playing ? '暂停攀登' : '继续攀登';
+  btnPauseLabel.textContent = playing ? '暂停攀登' : '继续攀登';
   btnPause.setAttribute('aria-pressed', String(!playing));
 }
 syncPauseBtn();
@@ -2005,15 +2006,15 @@ const onMotionModeChange = () => {
 reducedQuery.addEventListener('change', onMotionModeChange);
 mobileQuery.addEventListener('change', onMotionModeChange);
 
-if (isStaticFrame()) {
-  travelTime = STATIC_TIME;
-  updateHero(travelTime, 0, true);
-  updateSea(0);
-  renderer.render(scene, camera); // 静态一帧，不启动主循环
-} else {
-  updateHero(travelTime, 0, false);
-  startLoop();
-}
+// 首帧统一取 B6 静帧终态（山脚草地起步、fade=1、山 / 阶 / 少年完整），
+// 不把加载淡入做成少年入场过渡；桌面动画在首帧渲染完成后从该终态继续行进。
+travelTime = STATIC_TIME;
+updateHero(travelTime, 0, isStaticFrame());
+updateSea(0);
+applyZoomBounds();
+controls.update();
+renderer.render(scene, camera);
+if (!isStaticFrame()) startLoop(); // 移动端与减动效只渲染静态一帧，不启动主循环
 document.addEventListener('visibilitychange', () => {
   if (isStaticFrame()) {
     if (!document.hidden) requestStaticRender();

@@ -1,20 +1,71 @@
 @import 'tailwindcss';
+@import './font-faces.css';
 
 /* 暗色模式:手动切换(html.dark)优先,其次跟随系统 */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* 霞鹜文楷 LXGW WenKai(自托管子集化 woff2,来源 lxgw/LxgwWenKai v1.530,OFL-1.1) */
+/*
+ * 回退字体度量对齐（#29）：字体 3 秒超时或加载失败时回退系统字体，
+ * 用 size-adjust / ascent-override / descent-override / line-gap-override
+ * 对齐目标字体度量，控制等待期与 swap 时的 CLS。
+ */
 @font-face {
-  font-family: 'LXGW WenKai';
-  src: url('../assets/fonts/lxgw-wenkai-subset.woff2') format('woff2');
+  font-family: 'EB Garamond Fallback';
+  src: local('Georgia'), local('Times New Roman'), local('Times');
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  size-adjust: 90.08%;
+  ascent-override: 100.7%;
+  descent-override: 29.8%;
+  line-gap-override: 0%;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2010-2027, U+2030-205E, U+20AC, U+2122;
+}
+
+@font-face {
+  font-family: 'EB Garamond Fallback';
+  src: local('Georgia Italic'), local('Times New Roman Italic'), local('Georgia'), local('Times New Roman');
+  font-style: italic;
+  font-weight: 400 800;
+  font-display: swap;
+  size-adjust: 87.25%;
+  ascent-override: 100.7%;
+  descent-override: 29.8%;
+  line-gap-override: 0%;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2010-2027, U+2030-205E, U+20AC, U+2122;
+}
+
+/* 霞鹜文楷:全角汉字宽度 1em,与楷体一致;度量取 LXGW WenKai v1.530 hhea(928/-256) */
+@font-face {
+  font-family: 'LXGW WenKai Fallback';
+  src: local('Kaiti SC'), local('STKaiti'), local('KaiTi'), local('BiauKai'), local('Songti SC'), local('Noto Serif SC'), local('SimSun');
   font-style: normal;
   font-weight: 400;
   font-display: swap;
+  size-adjust: 100%;
+  ascent-override: 92.8%;
+  descent-override: 25.6%;
+  line-gap-override: 0%;
+}
+
+/* Fira Code:以 Consolas 度量对齐(Fira Code hhea 1980/-644 @ upm 2000) */
+@font-face {
+  font-family: 'Fira Code Fallback';
+  src: local('Consolas'), local('Menlo'), local('Monaco'), local('Courier New');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 109.13%;
+  ascent-override: 99%;
+  descent-override: 32.2%;
+  line-gap-override: 0%;
 }
 
 @theme {
-  /* 全站主字体:霞鹜文楷;回退为楷体/宋体/衬线,不使用系统无衬线(A5) */
-  --font-sans: 'LXGW WenKai', 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+  /* 中文全站霞鹜文楷;英文/数字优先 EB Garamond;回退为度量对齐系统字体与楷体/宋体/衬线,不使用系统无衬线(A5) */
+  --font-sans: 'EB Garamond', 'LXGW WenKai', 'EB Garamond Fallback', 'LXGW WenKai Fallback', 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+  /* 代码字体: Fira Code(连字), 回退度量对齐等宽字体与文楷(代码注释汉字) */
+  --font-mono: 'Fira Code', 'LXGW WenKai', 'Fira Code Fallback', 'LXGW WenKai Fallback', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
 
   /* ---- 明:宣纸米白 / 墨黑 / 朱砂 ---- */
   --color-bg: #f7f2e7; /* 宣纸 */
@@ -61,7 +112,6 @@
 :root {
   --page-gutter: clamp(48px, 6vw, 96px);
   --header-height: 60px;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
   --bg-wash: rgb(239 231 213 / 0.55); /* 宣纸底纹晕染 */
 }
 
@@ -103,6 +153,21 @@
     background-color: var(--color-qing);
     color: var(--color-bg);
   }
+}
+
+/*
+ * 全站字体加载门禁（#28 / #29）：
+ * 仅由 <head> 内联脚本在 JS 可用时加上 html.fonts-pending；无 JS 时默认可见 + font-display: swap 兜底。
+ * 等待期仅隐藏文本、保留容器占位留白，无占位动效、无淡入；就绪/超时/失败后移除类直接显示。
+ * 顶栏导航、正文、页脚落款按门禁；印章（SVG 固定尺寸）不受影响。
+ */
+html.fonts-pending [data-font-gate] {
+  visibility: hidden;
+}
+
+/* Shiki 代码字体：Fira Code（配合高亮主题） */
+.astro-code {
+  font-family: var(--font-mono);
 }
 
 /* Shiki 双主题：亮态取 --shiki-light* CSS 变量，暗态由 html.dark 切换至 --shiki-dark*，
