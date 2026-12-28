@@ -1,22 +1,111 @@
 ---
 /**
- * 右栏少年登山 diorama：Three.js 正交悬浮岛微缩场景。
- * 背景透明透出全屏 InkCanvas，画窗无硬边框/圆角/投影（A1/A6/B2/B5）；
- * 淡墨 HUD 仅留加速/暂停，昼夜跟随站内 ThemeToggle（A2/A9/B4）。
+ * 右栏少年登山 diorama：Three.js 正交悬浮岛微缩场景（#28 / #29）。
+ * - 加载期：画窗内融画留白（透明同底，无边框/圆角/投影，B2）+ 极淡墨加载指示；HUD 就绪前不显示。
+ * - 就绪后：场景与 HUD 仅 opacity 淡入 250ms；首帧取 B6 静帧 fade=1 完整山/阶/少年。
+ * - 失败/超时/无 JS：回落 B6 静帧终态（内联 SVG，山/阶/少年完整，无破图或空白）。
+ * - 与字体门禁并行互不阻塞；占位/指示/HUD/文字颜色跟随 ThemeToggle，加载中切主题不重置流程。
  */
+const DIORAMA_LOAD_TIMEOUT_MS = 8000;
 ---
 
-<div class="diorama-canvas" data-diorama-canvas aria-hidden="true"></div>
-<div class="diorama-hint" data-diorama-hint aria-hidden="true">
-  <span class="hint-desktop">拖拽旋转 · 滚轮缩放</span>
-  <span class="hint-mobile">单指旋转 · 双指缩放</span>
-</div>
-<div class="diorama-hud" data-diorama-hud>
-  <button class="diorama-hud-btn" id="btnBoost" type="button" aria-label="按住以助力人物加速行进">按住加速</button>
-  <button class="diorama-hud-btn" id="btnPause" type="button" aria-label="暂停或继续攀登" aria-pressed="false">暂停攀登</button>
+<div class="diorama-root" data-diorama-root data-state="loading">
+  <div class="diorama-live" data-diorama-live>
+    <div class="diorama-canvas" data-diorama-canvas aria-hidden="true"></div>
+    <div class="diorama-hint" data-diorama-hint aria-hidden="true">
+      <span class="hint-desktop" data-font-gate>拖拽旋转 · 滚轮缩放</span>
+      <span class="hint-mobile" data-font-gate>单指旋转 · 双指缩放</span>
+    </div>
+    <div class="diorama-hud" data-diorama-hud>
+      <button class="diorama-hud-btn" id="btnBoost" type="button" aria-label="按住以助力人物加速行进"><span data-hud-label data-font-gate>按住加速</span></button>
+      <button class="diorama-hud-btn" id="btnPause" type="button" aria-label="暂停或继续攀登" aria-pressed="false"><span data-hud-label data-font-gate>暂停攀登</span></button>
+    </div>
+  </div>
+
+  <!-- 加载指示：极淡墨圆环缓呼吸（仅 opacity），无硬边框/圆角/投影 -->
+  <div class="diorama-loader" data-diorama-loader aria-hidden="true">
+    <svg class="diorama-loader-mark" viewBox="0 0 40 40" fill="none">
+      <circle cx="20" cy="20" r="14.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="70 22" />
+    </svg>
+  </div>
+
+  <!-- B6 静帧终态回落：内联 SVG（山 / 阶 / 少年完整），随主题令牌变色，不依赖外部图片/WebGL -->
+  <div class="diorama-fallback" data-diorama-fallback aria-hidden="true">
+    <svg class="diorama-fallback-art" viewBox="0 0 600 512" preserveAspectRatio="xMidYMid meet">
+      <g class="fb-clouds" data-fallback-clouds>
+        <ellipse class="fb-cloud" cx="128" cy="146" rx="64" ry="12" />
+        <ellipse class="fb-cloud" cx="452" cy="118" rx="70" ry="13" />
+        <ellipse class="fb-cloud" cx="470" cy="214" rx="52" ry="10" />
+        <ellipse class="fb-cloud" cx="150" cy="242" rx="46" ry="9" />
+      </g>
+      <g class="fb-peaks">
+        <path class="fb-peak-back" d="M58 392 L148 226 L184 286 L226 196 L308 392 Z" />
+        <path class="fb-peak-back" d="M306 392 L382 230 L418 292 L466 236 L552 392 Z" />
+        <path class="fb-peak-mid" d="M112 396 L196 268 L226 318 L262 252 L332 396 Z" />
+        <path class="fb-peak-mid" d="M286 396 L368 258 L402 312 L442 268 L520 396 Z" />
+        <g class="fb-main-mountain" data-fallback-mountain>
+          <path class="fb-peak-main" d="M172 404 L220 344 L242 272 L274 304 L300 204 L326 250 L352 128 L372 214 L394 182 L420 300 L442 352 L468 404 Z" />
+          <path class="fb-ridge" d="M352 128 L372 214 L394 182 L420 300 L440 352 L404 404 L344 404 L318 300 L330 232 Z" />
+          <path class="fb-ridge" d="M242 272 L274 304 L300 204 L282 286 L262 360 L244 404 L220 404 Z" />
+        </g>
+        <path class="fb-island" d="M96 402 Q320 456 544 402 L492 440 Q320 482 148 440 Z" />
+      </g>
+      <g class="fb-stairs" data-fallback-steps>
+        <path class="fb-steps-shadow" d="M252 402 L288 392 L274 368 L316 356 L300 330 L342 318 L326 292 L364 280 L350 256 L388 244 L372 220 L404 208" />
+        <path class="fb-steps" d="M252 402 L288 392 L274 368 L316 356 L300 330 L342 318 L326 292 L364 280 L350 256 L388 244 L372 220 L404 208" />
+      </g>
+      <g class="fb-hero" data-fallback-hero>
+        <path class="fb-hero-body" d="M232 402 L230 382 Q230 374 237 372 L245 372 Q252 374 252 382 L250 402 Z" />
+        <path class="fb-hero-hat" d="M222 370 Q238 354 254 370 Q238 366 222 370 Z" />
+        <circle class="fb-hero-gourd" cx="249" cy="388" r="2.6" />
+      </g>
+      <g class="fb-clouds-front">
+        <ellipse class="fb-cloud fb-cloud-front" cx="222" cy="330" rx="58" ry="10" />
+        <ellipse class="fb-cloud fb-cloud-front" cx="404" cy="344" rx="48" ry="9" />
+      </g>
+    </svg>
+  </div>
 </div>
 
+<script is:inline define:vars={{ DIORAMA_LOAD_TIMEOUT_MS }}>
+  (() => {
+    const root = document.querySelector('[data-diorama-root]');
+    if (!root) return;
+    const settle = (state) => {
+      if (root.dataset.state !== 'loading') return;
+      root.dataset.state = state;
+    };
+    window.__gleanstepDiorama = {
+      ready: () => settle('ready'),
+      fail: () => settle('fallback'),
+    };
+    // 脚本块或首帧渲染失败/超时时回落到 B6 静帧终态
+    window.setTimeout(() => settle('fallback'), DIORAMA_LOAD_TIMEOUT_MS);
+  })();
+</script>
+
 <style>
+  .diorama-root {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* 场景 + 提示 + HUD 作为一层：就绪前隐藏，就绪后仅 opacity 淡入 250ms */
+  .diorama-live {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 250ms ease;
+  }
+
+  .diorama-root[data-state='ready'] .diorama-live {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
   .diorama-canvas {
     position: absolute;
     inset: 0;
@@ -28,12 +117,143 @@
     height: 100%;
   }
 
+  /* 加载期：融画留白 + 极淡墨指示（透明同底，无硬边框/圆角/投影，B2） */
+  .diorama-loader {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    pointer-events: none;
+    color: var(--color-fg-faint);
+  }
+
+  .diorama-root[data-state='loading'] .diorama-loader {
+    display: flex;
+  }
+
+  .diorama-loader-mark {
+    width: 34px;
+    height: 34px;
+    opacity: 0.28;
+    animation: diorama-ink-pulse 1.8s ease-in-out infinite;
+  }
+
+  @keyframes diorama-ink-pulse {
+    0%,
+    100% {
+      opacity: 0.16;
+    }
+
+    50% {
+      opacity: 0.42;
+    }
+  }
+
+  /* 失败 / 超时 / 无 JS：B6 静帧终态（山 / 阶 / 少年完整） */
+  .diorama-fallback {
+    position: absolute;
+    inset: 0;
+    display: none;
+  }
+
+  .diorama-root[data-state='fallback'] .diorama-fallback {
+    display: block;
+  }
+
+  /* 无 JS 兜底：提高选择器优先级，覆盖 loading 状态下的加载指示显示规则 */
+  html:not(.js) .diorama-root .diorama-loader,
+  html:not(.js) .diorama-root .diorama-live {
+    display: none;
+  }
+
+  html:not(.js) .diorama-root .diorama-fallback {
+    display: block;
+  }
+
+  .diorama-fallback-art {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .fb-cloud {
+    fill: var(--color-ochre);
+    opacity: 0.16;
+  }
+
+  .fb-cloud-front {
+    opacity: 0.2;
+  }
+
+  .fb-peak-back {
+    fill: var(--color-ochre);
+    opacity: 0.3;
+  }
+
+  .fb-peak-mid {
+    fill: var(--color-fg-faint);
+    opacity: 0.36;
+  }
+
+  .fb-peak-main {
+    fill: var(--color-fg-soft);
+    opacity: 0.72;
+  }
+
+  .fb-ridge {
+    fill: var(--color-fg);
+    opacity: 0.2;
+  }
+
+  .fb-island {
+    fill: var(--color-qing);
+    opacity: 0.22;
+  }
+
+  .fb-steps {
+    fill: none;
+    stroke: var(--color-bg);
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .fb-steps-shadow {
+    fill: none;
+    stroke: var(--color-fg);
+    stroke-width: 8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.16;
+  }
+
+  .fb-hero-body,
+  .fb-hero-hat {
+    fill: var(--color-fg);
+    opacity: 0.92;
+  }
+
+  .fb-hero-gourd {
+    fill: var(--color-accent);
+    opacity: 0.85;
+  }
+
   /* 常驻淡墨无边框操作提示：HUD 按钮正上方右对齐，首次交互后淡出至 0.35 */
   .diorama-hint {
     position: absolute;
     right: 12px;
     bottom: 48px;
+    padding: 2px 6px;
+    border-radius: 3px;
     color: var(--color-fg-faint);
+    background: rgb(247 242 231 / 0.58);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
     font-size: 11px;
     letter-spacing: 0.12em;
     line-height: 1.4;
@@ -54,6 +274,7 @@
 
   :global(.dark) .diorama-hint {
     color: var(--color-night-fg-faint);
+    background: rgb(16 25 34 / 0.62);
   }
 
   .diorama-hud {
@@ -78,8 +299,8 @@
     background: rgb(247 242 231 / 0.58);
     border: 1px solid rgb(44 44 42 / 0.14);
     border-radius: 3px;
-    backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -127,8 +348,12 @@
     border-color: var(--color-night-qing);
   }
 
-  /* 移动端收敛为右下极简小胶囊（字号 11px，B4） */
+  /* 移动端收敛为右下极简小胶囊（字号 11px，B4）；静帧取消淡入过渡，就绪即即时呈现 */
   @media (max-width: 767px) {
+    .diorama-live {
+      transition: none;
+    }
+
     .diorama-hint {
       right: 10px;
       bottom: 38px;
@@ -158,6 +383,15 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .diorama-live {
+      transition: none;
+    }
+
+    .diorama-loader-mark {
+      animation: none;
+      opacity: 0.26;
+    }
+
     .diorama-hint,
     .diorama-hud-btn {
       transition: none;
@@ -166,5 +400,16 @@
 </style>
 
 <script>
-  import('../scripts/immortal-mountain.js');
+  const root = document.querySelector<HTMLElement>('[data-diorama-root]');
+  if (root && root.dataset.state === 'loading') {
+    interface DioramaApi {
+      ready: () => void;
+      fail: () => void;
+    }
+    const api = (window as unknown as { __gleanstepDiorama?: DioramaApi }).__gleanstepDiorama;
+    // 与字体门禁并行：Three.js 按需加载，首帧渲染完成后才置 ready；失败回落静帧终态
+    import('../scripts/immortal-mountain.js')
+      .then(() => api?.ready())
+      .catch(() => api?.fail());
+  }
 </script>
