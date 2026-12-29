@@ -1174,6 +1174,68 @@ check('reduced-motion 与移动端静帧保留就绪门禁、取消淡入过渡'
   }
 });
 
+// ---------- Issue #32：字体门禁性能红线（首屏 core 预加载/精简、首帧绘制后再跑 diorama） ----------
+check('字体门禁关键路径：head 预加载文楷 core、脚本先于 diorama、核心分片精简且覆盖首页全部用字', () => {
+  const preload = home.match(/<link\b[^>]*rel="preload"[^>]*>/)?.[0] ?? '';
+  if (!/as="font"/.test(preload) || !/type="font\/woff2"/.test(preload)) {
+    throw new Error('首页 head 缺少字体 preload（as=font / type=font/woff2）');
+  }
+  if (!/crossorigin/.test(preload)) throw new Error('字体 preload 缺少 crossorigin（同源字体需匿名 CORS）');
+  const coreHref = preload.match(/href="([^"]*lxgw-wenkai-core\.[^"]*\.woff2)"/)?.[1];
+  if (!coreHref) throw new Error(`preload 应指向文楷 core 分片：${preload}`);
+  if (!css.includes(coreHref)) throw new Error('CSS @font-face 未引用与 preload 相同的 core 分片');
+  const head = home.match(/<head\b[^>]*>[\s\S]*?<\/head>/)?.[0] ?? '';
+  const gateIdx = home.indexOf('loadingerror');
+  const dioramaModuleIdx = home.search(/<script\b[^>]*src="[^"]*ImmortalDiorama/);
+  if (!head.includes('loadingerror')) throw new Error('字体门禁模块脚本应位于 head');
+  if (dioramaModuleIdx !== -1 && gateIdx > dioramaModuleIdx) {
+    throw new Error('字体门禁脚本应先于 diorama 控制器执行，避免多等一轮脚本请求');
+  }
+  const controllerForGate = jsFiles.find((f) => /ImmortalDiorama\.astro/.test(f));
+  const controllerCode = controllerForGate ? readFileSync(controllerForGate, 'utf8') : '';
+  if (!/requestAnimationFrame\(/.test(controllerCode) || !/setTimeout\(/.test(controllerCode)) {
+    throw new Error('diorama 应在首屏绘制后再执行 three.js（requestAnimationFrame + setTimeout）');
+  }
+  const coreFile = fontFiles.find((f) => /lxgw-wenkai-core\.[^/]*\.woff2$/.test(f));
+  if (!coreFile) throw new Error('缺少文楷 core 分片');
+  const coreSize = statSync(coreFile).size;
+  if (coreSize >= 32 * 1024) {
+    throw new Error(`文楷 core 分片应精简到 <32KB（当前 ${coreSize} 字节）`);
+  }
+  // 首页实际用字 + HUD 动态文案（继续攀登）必须全部由 core 覆盖，确保移动首页只下载 core 一个字体
+  const homeText = home
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+  const homeRequired = new Set([...homeText].filter((ch) => !/\s/.test(ch)));
+  for (const ch of '继续攀登暂停攀登') homeRequired.add(ch);
+  for (let cp = 0x21; cp <= 0x7e; cp++) homeRequired.add(String.fromCharCode(cp));
+  const py = ['python', 'python3'].find((bin) => {
+    const probe = spawnSync(bin, ['-c', 'import fontTools, brotli'], { encoding: 'utf8', env: process.env });
+    return !probe.error && probe.status === 0;
+  });
+  if (!py) return 'skip';
+  const res = spawnSync(
+    py,
+    [
+      '-c',
+      'import sys,json; from fontTools.ttLib import TTFont\nprint(json.dumps(sorted(TTFont(sys.argv[1]).getBestCmap().keys())))',
+      coreFile,
+    ],
+    { encoding: 'utf8', env: process.env },
+  );
+  if (res.status !== 0) throw new Error(`fontTools 读取 core 失败：${res.stderr?.trim()}`);
+  const coreCmap = new Set(JSON.parse(res.stdout));
+  const missing = [...homeRequired].filter((ch) => !coreCmap.has(ch.codePointAt(0)));
+  if (missing.length) throw new Error(`core 分片未覆盖首页用字（移动首页会触发额外分片）：${missing.join('')}`);
+});
+
 // ---------- 输出 ----------
 for (const name of checks) console.log(`  ✓ ${name}`);
 for (const name of skipped) console.log(`  - ${name}（跳过：本机 Python 缺少 fontTools/brotli）`);

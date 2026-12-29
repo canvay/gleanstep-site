@@ -5,6 +5,8 @@ import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import { BASE } from '../lib/base';
 import { FONT_GATE_TIMEOUT_MS } from '../lib/font-gate';
+// 文楷 core（首页/固定文案/基本拉丁）：预加载以提前字体发现，缩短门禁等待（#32）
+import coreFontUrl from '../assets/fonts/lxgw-wenkai-core.woff2?url';
 
 interface Props {
   title: string;
@@ -22,6 +24,7 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="icon" type="image/svg+xml" href={`${BASE}logos/gleanstep-logo-favicon.svg`} />
+    <link rel="preload" href={coreFontUrl} as="font" type="font/woff2" crossorigin />
 
     <!-- 渲染前:定明暗、标记 JS 可用，并加字体门禁类（无 JS 时不会执行，文本默认可见） -->
     <script is:inline define:vars={{ FONT_GATE_TIMEOUT_MS }}>
@@ -43,12 +46,8 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
         } catch {}
       })();
     </script>
-  </head>
-  <body class="flex min-h-full flex-col">
-    <SiteHeader />
-    <slot />
-    <SiteFooter />
 
+    <!-- 字体门禁脚本放 head：模块脚本虽延迟执行，但先于 body 内 diorama 控制器执行，避免多等一轮脚本请求（#32） -->
     <script>
       import { buildFontLoadRequests } from '../lib/font-gate';
 
@@ -94,14 +93,19 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
 
         fonts.addEventListener('loadingerror', finish);
         const loads = requests.map(({ font, text }) => fonts.load(font, text));
+        // allSettled 已覆盖当前页面所需全部字体；不再额外等待 fonts.ready，尽早解除门禁直接显示
         Promise.allSettled(loads)
-          .then(async (results) => {
+          .then((results) => {
             if (results.some((result) => result.status === 'rejected')) return finish();
-            await fonts.ready;
             finish();
           })
           .catch(finish);
       }
     </script>
+  </head>
+  <body class="flex min-h-full flex-col">
+    <SiteHeader />
+    <slot />
+    <SiteFooter />
   </body>
 </html>
