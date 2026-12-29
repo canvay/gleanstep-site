@@ -18,12 +18,17 @@ test('字体子集脚本将首页用字与 HUD 动态文案纳入 core，非文�
   assert.match(subsetScript, /DYNAMIC_COPY\s*=\s*[^\n]*继续/, 'HUD 暂停/继续切换文案应纳入 core，避免运行期触发额外分片');
   assert.match(subsetScript, /rel\s*==\s*["']index\.html["']/, '应单独识别首页');
   assert.match(subsetScript, /core_chars\s*\|=\s*cjk_chars\(text\)/, '首页用字应直接并入 core');
-  assert.match(subsetScript, /page_chars/, '非文章内页应拆分为独立分片，不全部挤进 core');
+  assert.match(subsetScript, /pages_chars/, '非文章内页应拆分为独立分片，不全部挤进 core');
+  assert.match(subsetScript, /len\(core_chars\)\s*>\s*MAX_GLYPHS_PER_CHUNK/, 'core 超出单分片上限应显式报错（保持可预加载的单个 core）');
 });
 
-test('BaseLayout 在 head 预加载文楷 core 分片（async 字体，不阻塞渲染）', () => {
+test('BaseLayout 在 head 预加载文楷 core 分片（crossorigin + font/woff2）', () => {
   assert.match(baseLayout, /import\s+\w+\s+from\s+['"][^'"]*lxgw-wenkai-core\.woff2\?url['"]/, '应以 ?url 导入 core woff2');
-  assert.match(baseLayout, /<link\s+[^>]*rel="preload"[^>]*as="font"[^>]*type="font\/woff2"[^>]*>/, 'head 应包含字体 preload');
+  assert.match(
+    baseLayout,
+    /<link\s+[^>]*rel="preload"[^>]*as="font"[^>]*type="font\/woff2"[^>]*crossorigin[^>]*>/,
+    'head 应包含带 crossorigin 的字体 preload',
+  );
 });
 
 test('BaseLayout 字体门禁模块脚本位于 head（先于 body 内 diorama 控制器执行）', () => {

@@ -147,7 +147,7 @@ def main() -> int:
     # 浏览器只下载当前页面实际用到的分片（#32：移动首页只下载 core）。
     core_chars = set(ASCII_PRINTABLE) | cjk_chars(FIXED_COPY + DYNAMIC_COPY)
     article_chars: dict[str, set[str]] = {}
-    page_chars: dict[str, set[str]] = {}
+    pages_chars: set[str] = set()
 
     for file in html_files:
         rel = file.relative_to(dist).as_posix()
@@ -159,8 +159,13 @@ def main() -> int:
             slug = rel.split("/")[1]
             article_chars.setdefault(slug, set()).update(cjk_chars(text))
         else:
-            slug = rel.replace("/index.html", "").replace("/", "-")
-            page_chars.setdefault(slug, set()).update(cjk_chars(text))
+            pages_chars |= cjk_chars(text)
+    # BaseLayout 以 ?url 预加载单个 core 分片；core 超过上限会拆成 core-1/core-2，需显式报错
+    if len(core_chars) > MAX_GLYPHS_PER_CHUNK:
+        raise RuntimeError(
+            f"core 字符数 {len(core_chars)} 超过单分片上限 {MAX_GLYPHS_PER_CHUNK}，"
+            "请从 core 移出非首屏用字（pages/article 分片），以保持单个 core 分片可预加载"
+        )
 
     content_dir = ROOT / "src/content/blog"
     draft_chars: set[str] = set()
@@ -176,9 +181,7 @@ def main() -> int:
     # 组装文楷分片（全局互不重叠，避免重叠 unicode-range 触发额外下载）：
     # core（首页 + 固定文案 + 基本拉丁）→ pages（about/tools/blog 等内页共用）
     # → shared（多篇文章共用字）→ 每篇文章独有字 → 草稿/额外字符兜底
-    pages_chars: set[str] = set()
-    for chars in page_chars.values():
-        pages_chars |= chars
+    pages_required = set(pages_chars)
     pages_chars -= core_chars
     article_usage: dict[str, list[str]] = {}
     remaining_by_article: dict[str, set[str]] = {}
@@ -217,8 +220,7 @@ def main() -> int:
     required_cjk = set(core_chars)
     for chars in article_chars.values():
         required_cjk |= chars
-    for chars in page_chars.values():
-        required_cjk |= chars
+    required_cjk |= pages_required
     required_cjk |= draft_chars
     missing_plan = required_cjk - assigned
     if missing_plan:
