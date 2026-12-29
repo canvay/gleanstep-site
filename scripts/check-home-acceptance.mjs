@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 首页与全站基座验收检查（Issue #4/#5/#6/#16/#18 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
+ * 首页与全站基座验收检查（Issue #4/#5/#6/#16/#18/#24/#29/#32/#34/#36 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
  * 用法：pnpm build && pnpm test
  */
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -154,9 +154,9 @@ const baseCssAll = stripAtMedia(cssAll);
 console.log(`检查 ${htmlFiles.length} 个 HTML、${cssFiles.length} 个 CSS、${jsFiles.length} 个 JS、${fontFiles.length} 个 woff2`);
 
 // ---------- 基础页面存在 ----------
-const sitePages = ['index.html', 'blog/index.html', 'tools/index.html', 'about/index.html'];
+const sitePages = ['index.html', 'blog/index.html', 'projects/index.html', 'tools/index.html', 'about/index.html'];
 const innerPages = sitePages.filter((p) => p !== 'index.html');
-check('产物包含首页与 blog/tools/about 页面', () => {
+check('产物包含首页与 blog/projects/tools/about 页面', () => {
   for (const p of sitePages) {
     if (!htmlByFile.has(join(dist, p))) throw new Error(`缺少 dist/${p}`);
   }
@@ -352,13 +352,16 @@ check('全站均有通栏顶栏且包含 logo/导航/GitHub/ThemeToggle', () => 
     if (mainIdx !== -1 && headerIdx > mainIdx) {
       throw new Error(`${relative(dist, file)} 顶栏不在主内容上方`);
     }
-    for (const label of ['博客', '工具', '关于']) {
+    for (const label of ['博客', '作品', '关于']) {
       if (!new RegExp(`<a\\b[^>]*>${label}</a>`).test(header)) {
         throw new Error(`${relative(dist, file)} 顶栏缺少栏目「${label}」`);
       }
     }
-    if (!/href="[^"]*\/blog\/"/.test(header) || !/href="[^"]*\/tools\/"/.test(header) || !/href="[^"]*\/about\/"/.test(header)) {
+    if (!/href="[^"]*\/blog\/"/.test(header) || !/href="[^"]*\/projects\/"/.test(header) || !/href="[^"]*\/about\/"/.test(header)) {
       throw new Error(`${relative(dist, file)} 顶栏栏目链接不完整`);
+    }
+    if (/href="[^"]*\/tools\/"/.test(header) || /<a\b[^>]*class="[^"]*nav-link[^"]*"[^>]*>工具<\/a>/.test(header)) {
+      throw new Error(`${relative(dist, file)} 顶栏应隐藏工具栏目`);
     }
     if (!header.includes('gleanstep-logo.svg') || !header.includes('gleanstep-logo-reverse.svg')) {
       throw new Error(`${relative(dist, file)} 顶栏缺少现有站点 logo`);
@@ -438,20 +441,20 @@ const navLinksOf = (html) => {
   }));
 };
 
-check('顶栏栏目为 首页/博客/工具/关于，首页链接回首页且各页选中态正确', () => {
+check('顶栏栏目为 首页/博客/作品/关于（隐藏工具），首页链接回首页且各页选中态正确', () => {
   const expectedByFile = (file) => {
     const rel = toPosixPath(relative(dist, file));
     if (rel === 'index.html') return '首页';
     if (rel.startsWith('blog/')) return '博客';
-    if (rel.startsWith('tools/')) return '工具';
+    if (rel.startsWith('projects/')) return '作品';
     if (rel.startsWith('about/')) return '关于';
     return null;
   };
   for (const [file, html] of htmlByFile) {
     const links = navLinksOf(html);
     const labels = links.map((l) => l.label);
-    if (labels.join('/') !== '首页/博客/工具/关于') {
-      throw new Error(`${relative(dist, file)} 顶栏栏目应为 首页/博客/工具/关于，实际：${labels.join('/')}`);
+    if (labels.join('/') !== '首页/博客/作品/关于') {
+      throw new Error(`${relative(dist, file)} 顶栏栏目应为 首页/博客/作品/关于，实际：${labels.join('/')}`);
     }
     const home = links[0];
     if (!/^\/gleanstep-site\/?$/.test(home.href)) {
@@ -459,12 +462,19 @@ check('顶栏栏目为 首页/博客/工具/关于，首页链接回首页且各
     }
     const expected = expectedByFile(file);
     const selected = links.filter((l) => l.current === 'page').map((l) => l.label);
-    if (selected.length !== 1 || selected[0] !== expected) {
+    if (expected === null) {
+      if (selected.length !== 0) {
+        throw new Error(`${relative(dist, file)} 导航隐藏页面不应有选中项，实际：${selected.join(',')}`);
+      }
+    } else if (selected.length !== 1 || selected[0] !== expected) {
       throw new Error(`${relative(dist, file)} 选中项应为「${expected}」，实际：${selected.join(',') || '无'}`);
     }
   }
-  if (!/<nav\b[^>]*class="site-nav"[^>]*>[\s\S]*首页[\s\S]*博客[\s\S]*工具[\s\S]*关于[\s\S]*<\/nav>/.test(homeHeader)) {
-    throw new Error('首页顶栏导航顺序应为 首页/博客/工具/关于');
+  if (!/<nav\b[^>]*class="site-nav"[^>]*>[\s\S]*首页[\s\S]*博客[\s\S]*作品[\s\S]*关于[\s\S]*<\/nav>/.test(homeHeader)) {
+    throw new Error('首页顶栏导航顺序应为 首页/博客/作品/关于');
+  }
+  if (/<a\b[^>]*class="[^"]*nav-link[^"]*"[^>]*>工具<\/a>/.test(homeHeader)) {
+    throw new Error('首页顶栏导航应隐藏工具栏目');
   }
 });
 
@@ -1034,7 +1044,7 @@ check('文楷分片覆盖构建产物与文章源用到的全部字符（含英�
   };
   addRequiredChars(text);
   // 站点固定文案/中文标点也纳入覆盖要求（避免构建差异漏检）
-  addRequiredChars('拾阶大道三千，拾阶而上博客工具关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页印·');
+  addRequiredChars('拾阶大道三千，拾阶而上博客作品关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页印·');
   // 文章源文件（含草稿）的字符也须被字体覆盖，避免草稿未进构建 HTML 时缺字漏检
   for (const source of contentSources.values()) addRequiredChars(source);
   // 英文/数字统一由文楷呈现：基本拉丁（可打印 ASCII 非空白）全量纳入覆盖
@@ -1213,6 +1223,229 @@ check('文楷 core 分片覆盖首页全部用字与 HUD 动态文案（移动�
   const coreCmap = readWoffCmap(py, [coreFile]);
   const missing = [...homeRequired].filter((ch) => !coreCmap.has(ch.codePointAt(0)));
   if (missing.length) throw new Error(`core 分片未覆盖首页用字（移动首页会触发额外分片）：${missing.join('')}`);
+});
+
+// ---------- Issue #36：关于页 timeline + /projects 配图作品页（并入 #34 定稿简介与两作品入口） ----------
+const ABOUT_BIO =
+  '资深前端研发，10 年以上开发经验，现从事 AI 全栈开发。业务涉及 AI 平台、医疗健康与汽车服务。熟悉 React / TypeScript 与前端工程化，长期交付 PC 中后台、SaaS 系统及 H5 / 小程序 / React Native 跨端应用，曾任前端小组长，负责技术选型与团队管理；在 AI 全栈、IM 长连接与音视频稳定性治理方面也有持续积累。';
+const PROJECT_LINKS = [
+  { name: 'tvbox_coach', url: 'https://github.com/canvay/tvbox_coach', index: '01', asset: 'src/assets/projects/tvbox_coach.webp' },
+  { name: 'tvbox_hub', url: 'https://github.com/canvay/tvbox_hub', index: '02', asset: 'src/assets/projects/tvbox_hub.webp' },
+];
+const aboutHtml = htmlByFile.get(join(dist, 'about/index.html')) ?? '';
+const projectsHtml = htmlByFile.get(join(dist, 'projects/index.html')) ?? '';
+const toolsHtml = htmlByFile.get(join(dist, 'tools/index.html')) ?? '';
+
+check('关于页逐字展示修订稿简介，无占位文案与作品链接', () => {
+  const bioMatch = aboutHtml.match(/<p\b[^>]*class="[^"]*about-bio[^"]*"[^>]*>[\s\S]*?<\/p>/)?.[0] ?? '';
+  if (htmlToText(bioMatch).trim() !== ABOUT_BIO) throw new Error('关于页简介正文应与修订稿逐字一致');
+  const aboutText = htmlToText(aboutHtml);
+  if (aboutText.includes('关于页将在后续补充完整')) throw new Error('关于页仍残留占位文案');
+  for (const { name } of PROJECT_LINKS) {
+    if (aboutHtml.includes(name)) throw new Error(`关于页不应出现作品名 ${name}`);
+  }
+});
+
+check('关于页 timeline：轴上刻线、等宽日期、四段经历倒序 + 教育专业小字行，不新增汉字', () => {
+  const timeline = [
+    { org: '上海九方智能云科技有限公司', date: '2026-08 至 2026-10', role: 'AI 全栈开发工程师' },
+    { org: '平安健康互联网股份有限公司', date: '2019-05 至 2026-08', role: '前端开发工程师' },
+    { org: '上海享途网络科技有限公司', date: '2016-03 至 2019-04', role: '前端开发工程师' },
+    { org: '上海大学', date: '2009-09 至 2013-07', major: '信息与计算科学本科' },
+  ];
+  const timelineBlock = aboutHtml.match(/<ol\b[^>]*class="[^"]*timeline[^"]*"[^>]*>[\s\S]*?<\/ol>/)?.[0] ?? '';
+  if (!timelineBlock) throw new Error('关于页缺少 timeline 列表');
+  const items = [...timelineBlock.matchAll(/<li\b[^>]*class="[^"]*timeline-item[^"]*"[^>]*>[\s\S]*?<\/li>/g)].map((m) => m[0]);
+  if (items.length !== timeline.length) throw new Error(`关于页 timeline 应为 ${timeline.length} 条，实际 ${items.length} 条`);
+  const textOf = (item, cls) =>
+    htmlToText(item.match(new RegExp(`<span\\b[^>]*class="[^"]*${cls}[^"]*"[^>]*>([\\s\\S]*?)<\\/span>`))?.[1] ?? '').trim();
+  timeline.forEach((entry, i) => {
+    const item = items[i];
+    if (textOf(item, 'timeline-org') !== entry.org) {
+      throw new Error(`关于页 timeline 第 ${i + 1} 条公司应为 ${entry.org}`);
+    }
+    if (textOf(item, 'timeline-date') !== entry.date) {
+      throw new Error(`关于页 timeline 第 ${i + 1} 条日期应为 ${entry.date}`);
+    }
+    if (entry.role && textOf(item, 'timeline-role') !== entry.role) {
+      throw new Error(`关于页 timeline 第 ${i + 1} 条职位应为 ${entry.role}`);
+    }
+    if (entry.major && textOf(item, 'timeline-major') !== entry.major) {
+      throw new Error(`关于页 timeline 第 ${i + 1} 条专业应为 ${entry.major}`);
+    }
+    if (!entry.major && textOf(item, 'timeline-major')) {
+      throw new Error(`关于页 timeline 第 ${i + 1} 条不应出现专业小字行`);
+    }
+  });
+  if (!/<span\b[^>]*class="[^"]*timeline-org[^"]*"[^>]*>上海大学<\/span>\s*<span\b[^>]*class="[^"]*timeline-major[^"]*"[^>]*>信息与计算科学本科<\/span>/.test(items[3])) {
+    throw new Error('教育条目应让专业另起一行');
+  }
+  const timelineRule = ruleBodies('.timeline').join(' ');
+  if (!/border-left:\s*1px solid/.test(timelineRule)) throw new Error('timeline 缺少单侧 1px 竖轴');
+  if (!/margin:\s*56px 0 0/.test(timelineRule)) throw new Error('简介与 timeline 间距应为 56px（48–64px）');
+  const tickRule = cssAll.match(/\.timeline-item(?:\[[^\]]*\])?:before\s*\{([^}]*)\}/)?.[1] ?? '';
+  if (!/width:\s*6px/.test(tickRule) || !/height:\s*1px/.test(tickRule)) {
+    throw new Error('timeline 缺少 6px×1px 短横刻度');
+  }
+  const dateRule = ruleBodies('.timeline-date').join(' ');
+  if (!/font-family:\s*var\(--font-mono\)/.test(dateRule)) throw new Error('timeline 日期应使用 Intel One Mono（var(--font-mono)）');
+  if (!/font-size:\s*12\.5px/.test(dateRule)) throw new Error('timeline 日期字号应为 12.5px');
+  if (!/color:\s*var\(--color-fg-faint\)/.test(dateRule)) throw new Error('timeline 日期应为淡墨');
+  const majorRule = ruleBodies('.timeline-major').join(' ');
+  if (!/font-size:\s*13px/.test(majorRule) || !/color:\s*var\(--color-fg-faint\)/.test(majorRule)) {
+    throw new Error('教育专业应为 13px 淡墨小字行');
+  }
+  const aboutMain = aboutHtml.match(/<main\b[^>]*>[\s\S]*?<\/main>/)?.[0] ?? '';
+  if (!/class="[^"]*\bmax-w-2xl\b/.test(aboutMain) || !/class="[^"]*\btext-left\b/.test(aboutMain)) {
+    throw new Error('关于页应统一左对齐并使用 max-w-2xl');
+  }
+  const allowedHanSource = [
+    ABOUT_BIO,
+    ...timeline.flatMap((entry) => [entry.org, entry.date, entry.role ?? '', entry.major ?? '']),
+    '我回到首页',
+  ].join('');
+  const allowedHan = new Set([...allowedHanSource].filter((ch) => /\p{Script=Han}/u.test(ch)));
+  const extraHan = [...new Set([...htmlToText(aboutMain)].filter((ch) => /\p{Script=Han}/u.test(ch) && !allowedHan.has(ch)))];
+  if (extraHan.length) throw new Error(`关于页不应新增汉字文案：${extraHan.join('')}`);
+});
+
+check('作品页仅展示 tvbox_coach 与 tvbox_hub 两个外部链接入口（序号在 a 外，↗ 由 a::after 输出）', () => {
+  const anchors = [...projectsHtml.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
+  const githubLinks = anchors.filter((tag) => /href="https:\/\/github\.com\/canvay\//.test(tag));
+  if (githubLinks.length !== PROJECT_LINKS.length) {
+    throw new Error(`作品页应仅有 ${PROJECT_LINKS.length} 个作品入口，实际 ${githubLinks.length} 个`);
+  }
+  for (const { name, url, index } of PROJECT_LINKS) {
+    const link = githubLinks.find((tag) => attr(tag, 'href') === url);
+    if (!link) throw new Error(`作品页缺少 ${name} 入口（${url}）`);
+    if (attr(link, 'target') !== '_blank' || attr(link, 'rel') !== 'noopener noreferrer') {
+      throw new Error(`作品页 ${name} 入口缺少新窗口安全属性`);
+    }
+    if (htmlToText(link).trim() !== name) throw new Error(`作品页 ${name} 入口名称文案不符`);
+    const indexRe = new RegExp(`<span\\b[^>]*class="[^"]*project-index[^"]*"[^>]*aria-hidden="true"[^>]*>${index}</span>`);
+    if (!indexRe.test(projectsHtml)) throw new Error(`作品页缺少 aria-hidden 序号 ${index}`);
+    if (link.includes(`>${index}<`)) throw new Error(`序号 ${index} 不应位于 <a> 内`);
+  }
+  if (/↗/.test(htmlToText(projectsHtml))) throw new Error('外链箭头应仅由 a::after 输出，不应出现在正文 HTML');
+  if (!/\.project-link(?:\[[^\]]*\])?:after\s*\{[^}]*content:\s*['"]↗['"]/.test(cssAll)) {
+    throw new Error('作品页缺少 a::after 外链箭头');
+  }
+});
+
+check('作品页视觉方向 A 样式：860px 版心、序号/缩略图/题签与响应式、悬停黛青、暗态滤镜', () => {
+  const pageRule = ruleBodies('.projects-page').join(' ');
+  if (!/max-width:\s*860px/.test(pageRule)) throw new Error('作品页版心应为 max-width: 860px');
+  const titleRule = ruleBodies('.page-title').join(' ');
+  if (!/font-size:\s*clamp\(28px,\s*3vw,\s*34px\)/.test(titleRule)) throw new Error('作品页 h1 字号应为 clamp(28px, 3vw, 34px)');
+  if (!/font-weight:\s*400/.test(titleRule) || !/letter-spacing:\s*\.14em/.test(titleRule)) {
+    throw new Error('作品页 h1 应为 400 / letter-spacing .14em');
+  }
+  const headRule = ruleBodies('.page-head').join(' ');
+  if (!/border-bottom:\s*1px solid color-mix\(in srgb,\s*var\(--color-fg\)\s*12%,\s*transparent\)/.test(headRule)) {
+    throw new Error('作品页页头下应为 12% 淡墨横线');
+  }
+  const rowRule = ruleBodies('.project-row').join(' ');
+  if (!/grid-template-columns:\s*56px 200px minmax\(0,\s*1fr\)/.test(rowRule)) throw new Error('作品页行应为 56px 序号 + 200px 缩略图 + 题签');
+  if (!/column-gap:\s*24px/.test(rowRule)) throw new Error('作品页行 column-gap 应为 24px');
+  if (!/padding:\s*28px 0/.test(rowRule)) throw new Error('作品页行 padding 应为 28px 0');
+  if (!/border-bottom:\s*1px solid color-mix\(in srgb,\s*var\(--color-fg\)\s*8%,\s*transparent\)/.test(rowRule)) {
+    throw new Error('作品页行底线应为 8% 淡墨');
+  }
+  const indexRule = ruleBodies('.project-index').join(' ');
+  if (!/font-family:\s*var\(--font-mono\)/.test(indexRule) || !/font-size:\s*12\.5px/.test(indexRule)) {
+    throw new Error('作品页序号应为 Intel One Mono 12.5px');
+  }
+  const linkRule = ruleBodies('.project-link').join(' ');
+  if (!/font-family:\s*var\(--font-mono\)/.test(linkRule) || !/font-size:\s*clamp\(22px,\s*2\.4vw,\s*26px\)/.test(linkRule)) {
+    throw new Error('作品页仓库名应为 var(--font-mono) clamp(22px, 2.4vw, 26px)');
+  }
+  if (!/\.project-link(?:\[[^\]]*\])?:hover[^{]*\{[^}]*color:\s*var\(--color-qing\)/.test(cssAll)) {
+    throw new Error('作品页 hover/focus 应使用黛青 --color-qing');
+  }
+  const projectsStyle = projectsHtml.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? '';
+  if (/var\(--color-accent\)/.test(projectsStyle)) {
+    throw new Error('作品页不应使用朱砂 --color-accent');
+  }
+  if (!/:global\(\.dark\)|\.dark\s+\.project-thumb/.test(cssAll)) throw new Error('作品页缺少暗态图片滤镜');
+  if (!/filter:\s*brightness\(\.88\)\s*saturate\(\.85\)/.test(cssAll)) {
+    throw new Error('作品页暗态图片滤镜应为 brightness(.88) saturate(.85)');
+  }
+  const mobileRow = ruleBodies('.project-row', mobileCss).join(' ');
+  if (!/grid-template-columns:\s*56px minmax\(0,\s*1fr\)/.test(mobileRow)) throw new Error('移动端作品行应折叠为两列');
+  const mobileThumb = ruleBodies('.project-thumb', mobileCss).join(' ');
+  if (!/max-width:\s*320px/.test(mobileThumb)) throw new Error('移动端缩略图 max-width 应为 320px');
+  if (!/\.project-link[^{]*\{[^}]*transition:\s*none/.test(reducedMotionCss)
+      || !/\.project-link[^{]*:after[^{]*\{[^}]*transform:\s*none/.test(reducedMotionCss)) {
+    throw new Error('作品页缺少 reduced-motion 归零规则');
+  }
+});
+
+check('作品页两张配图为站内 WebP，带 width/height、懒加载与异步解码，单张 ≤80KB', () => {
+  const projectImgs = [...projectsHtml.matchAll(/<img\b[^>]*>/g)]
+    .map((m) => m[0])
+    .filter((tag) => /\bclass="[^"]*project-thumb/.test(tag));
+  if (projectImgs.length !== PROJECT_LINKS.length) {
+    throw new Error(`作品页应有 ${PROJECT_LINKS.length} 张配图，实际 ${projectImgs.length} 张`);
+  }
+  const checked = new Set();
+  const inspectDistImage = (url) => {
+    if (!url.startsWith('/gleanstep-site/')) throw new Error(`配图应为站内路径（带 base），实际：${url}`);
+    if (!/\.webp$/.test(url)) throw new Error(`配图应为 WebP，实际：${url}`);
+    if (checked.has(url)) return;
+    checked.add(url);
+    const file = join(dist, url.slice('/gleanstep-site/'.length));
+    if (!existsSync(file)) throw new Error(`dist 中缺少配图产物：${url}`);
+    const buf = readFileSync(file);
+    if (buf.subarray(0, 4).toString('ascii') !== 'RIFF' || buf.subarray(8, 12).toString('ascii') !== 'WEBP') {
+      throw new Error(`配图不是合法 WebP：${url}`);
+    }
+    if (buf.length > 80 * 1024) throw new Error(`配图 ${url} 体积 ${buf.length} 字节超过 80KB`);
+  };
+  for (const tag of projectImgs) {
+    if (attr(tag, 'alt') !== '') throw new Error('作品配图 alt 应为空字符串');
+    if (Number(attr(tag, 'width')) <= 0 || Number(attr(tag, 'height')) <= 0) throw new Error('作品配图缺少显式 width/height');
+    if (attr(tag, 'loading') !== 'lazy') throw new Error('作品配图应 loading="lazy"');
+    if (attr(tag, 'decoding') !== 'async') throw new Error('作品配图应 decoding="async"');
+    const src = attr(tag, 'src');
+    inspectDistImage(src);
+    const srcset = attr(tag, 'srcset');
+    for (const part of srcset.split(',')) {
+      const url = part.trim().split(/\s+/)[0];
+      if (url) inspectDistImage(url);
+    }
+  }
+  if (checked.size < 2) throw new Error('作品配图应输出 1x/2x 两档 WebP');
+  for (const { asset } of PROJECT_LINKS) {
+    const file = join(root, asset);
+    if (!existsSync(file)) throw new Error(`缺少作品配图源文件 ${asset}`);
+    const buf = readFileSync(file);
+    if (buf.subarray(0, 4).toString('ascii') !== 'RIFF' || buf.subarray(8, 12).toString('ascii') !== 'WEBP') {
+      throw new Error(`作品配图源文件不是 WebP：${asset}`);
+    }
+    if (buf.length > 80 * 1024) throw new Error(`作品配图源文件 ${asset} 体积 ${buf.length} 字节超过 80KB`);
+  }
+});
+
+check('两个作品链接仅出现在作品页，关于页与其他页面均不包含', () => {
+  for (const { url } of PROJECT_LINKS) {
+    for (const [file, html] of htmlByFile) {
+      const rel = toPosixPath(relative(dist, file));
+      if (rel === 'projects/index.html') continue;
+      if (html.includes(url)) throw new Error(`${rel} 不应出现作品链接 ${url}`);
+    }
+  }
+});
+
+check('旧工具页保留占位文案、不含作品入口，且已在导航隐藏', () => {
+  const toolsText = htmlToText(toolsHtml);
+  if (!toolsText.includes('工具页尚在规划')) throw new Error('旧工具页应恢复占位文案');
+  if (!toolsText.includes('此处属于后续迭代(M4)')) throw new Error('旧工具页应保留 M4 迭代占位说明');
+  for (const { name, url } of PROJECT_LINKS) {
+    if (toolsHtml.includes(name) || toolsHtml.includes(url)) throw new Error(`旧工具页不应出现作品入口 ${name}`);
+  }
+  const toolsHeader = toolsHtml.match(headerRe)?.[0] ?? '';
+  if (/href="[^"]*\/tools\/"/.test(toolsHeader)) throw new Error('工具页不应出现在导航中');
+  if (/aria-current="page"/.test(toolsHeader)) throw new Error('隐藏的工具页不应有导航选中态');
 });
 
 // ---------- 输出 ----------

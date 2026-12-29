@@ -49,6 +49,17 @@ test('buildFontLoadRequests 仅等待文楷与代码页的 Intel One Mono（无�
   assert.equal(article.some((r) => r.font.includes('Fira')), false);
 });
 
+test('buildFontLoadRequests 为等宽正文（monoText）等待 Intel One Mono', () => {
+  const requests = buildFontLoadRequests({
+    text: '2026-08 至 2026-10',
+    hasCode: false,
+    monoText: '2026-08 至 2026-10',
+  });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].font, '400 16px "Intel One Mono"');
+  assert.equal(requests[1].text, '206-8至1');
+});
+
 test('buildFontLoadRequests 页面无文本时回退到默认文楷样本，代码块为空时不请求 Intel One Mono', () => {
   const requests = buildFontLoadRequests({ text: ' \n\t ', hasCode: true, codeText: ' \n ' });
   assert.equal(requests.length, 1);
