@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 首页与全站基座验收检查（Issue #4/#5/#6/#16/#18 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
+ * 首页与全站基座验收检查（Issue #4/#5/#6/#16/#18/#24/#29/#32/#34 + 左栏字号方案 B 与印章 S2）：针对 `pnpm build` 产出的 dist/ 做可重复的静态检查。
  * 用法：pnpm build && pnpm test
  */
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -1213,6 +1213,51 @@ check('文楷 core 分片覆盖首页全部用字与 HUD 动态文案（移动�
   const coreCmap = readWoffCmap(py, [coreFile]);
   const missing = [...homeRequired].filter((ch) => !coreCmap.has(ch.codePointAt(0)));
   if (missing.length) throw new Error(`core 分片未覆盖首页用字（移动首页会触发额外分片）：${missing.join('')}`);
+});
+
+// ---------- Issue #34：关于页定稿简介与工具页两链接入口 ----------
+const ABOUT_BIO =
+  '资深前端研发，10 年以上开发经验，现从事 AI 全栈开发。上海大学信息与计算科学本科毕业。先后任职于上海九方智能云科技有限公司（AI 全栈开发工程师，2026-08 至今）、平安健康互联网股份有限公司（前端开发工程师，2019-05 至 2026-08）、上海享途网络科技有限公司（前端开发工程师，2016-03 至 2019-04），业务涉及 AI 平台、医疗健康与汽车服务。熟悉 React / TypeScript 与前端工程化，长期交付 PC 中后台、SaaS 系统及 H5 / 小程序 / React Native 跨端应用，曾任前端小组长，负责技术选型与团队管理；在 AI 全栈、IM 长连接与音视频稳定性治理方面也有持续积累。';
+const TOOL_LINKS = [
+  { name: 'tvbox_coach', url: 'https://github.com/canvay/tvbox_coach' },
+  { name: 'tvbox_hub', url: 'https://github.com/canvay/tvbox_hub' },
+];
+const aboutHtml = htmlByFile.get(join(dist, 'about/index.html')) ?? '';
+const toolsHtml = htmlByFile.get(join(dist, 'tools/index.html')) ?? '';
+
+check('关于页逐字展示定稿简介，无占位文案与工具链接', () => {
+  const aboutText = htmlToText(aboutHtml);
+  if (!aboutText.includes(ABOUT_BIO)) throw new Error('关于页缺少已确认定稿简介原文（须逐字一致）');
+  if (aboutText.includes('关于页将在后续补充完整')) throw new Error('关于页仍残留占位文案');
+  for (const { name } of TOOL_LINKS) {
+    if (aboutHtml.includes(name)) throw new Error(`关于页不应出现工具名 ${name}`);
+  }
+});
+
+check('工具页仅展示 tvbox_coach 与 tvbox_hub 两个外部链接入口', () => {
+  const anchors = [...toolsHtml.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
+  const githubLinks = anchors.filter((tag) => /href="https:\/\/github\.com\/canvay\//.test(tag));
+  if (githubLinks.length !== TOOL_LINKS.length) {
+    throw new Error(`工具页应仅有 ${TOOL_LINKS.length} 个作品入口，实际 ${githubLinks.length} 个`);
+  }
+  for (const { name, url } of TOOL_LINKS) {
+    const link = githubLinks.find((tag) => attr(tag, 'href') === url);
+    if (!link) throw new Error(`工具页缺少 ${name} 入口（${url}）`);
+    if (attr(link, 'target') !== '_blank' || attr(link, 'rel') !== 'noopener noreferrer') {
+      throw new Error(`工具页 ${name} 入口缺少新窗口安全属性`);
+    }
+    if (htmlToText(link).trim() !== name) throw new Error(`工具页 ${name} 入口名称文案不符`);
+  }
+});
+
+check('两个作品链接仅出现在工具页，关于页与其他页面均不包含', () => {
+  for (const { url } of TOOL_LINKS) {
+    for (const [file, html] of htmlByFile) {
+      const rel = toPosixPath(relative(dist, file));
+      if (rel === 'tools/index.html') continue;
+      if (html.includes(url)) throw new Error(`${rel} 不应出现工具链接 ${url}`);
+    }
+  }
 });
 
 // ---------- 输出 ----------
