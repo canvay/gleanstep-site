@@ -1,6 +1,6 @@
 ---
 import { Image } from 'astro:assets';
-import BlogLayout from '../../layouts/BlogLayout.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
 import { BASE } from '../../lib/base';
 import coachShot from '../../assets/projects/tvbox_coach.webp';
 import hubShot from '../../assets/projects/tvbox_hub.webp';
@@ -11,46 +11,57 @@ const projects = [
 ];
 ---
 
-<BlogLayout title="作品 —— 拾阶 Gleanstep">
-  <div class="projects-page">
-    <header class="page-head">
-      <h1 class="page-title">作品</h1>
-    </header>
+<BaseLayout title="作品 —— 拾阶 Gleanstep" description="拾阶 Gleanstep 作品。">
+  <main class="projects-main" data-font-gate>
+    <div class="projects-page">
+      <header class="page-head">
+        <h1 class="page-title">作品</h1>
+      </header>
 
-    <ul class="project-list">
-      {
-        projects.map((project) => (
-          <li class="project-row">
-            <span class="project-index" aria-hidden="true" data-font-mono>{project.index}</span>
-            <Image
-              class="project-thumb"
-              src={project.image}
-              alt=""
-              width={400}
-              height={250}
-              widths={[400, 800]}
-              sizes="(max-width: 767px) 320px, 200px"
-              format="webp"
-              loading="lazy"
-              decoding="async"
-            />
-            <a
-              class="project-link"
-              href={project.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-font-mono
-            >{project.name}</a>
-          </li>
-        ))
-      }
-    </ul>
+      <ul class="project-list">
+        {
+          projects.map((project) => (
+            <li class="project-row">
+              <span class="project-index" aria-hidden="true" data-font-mono>{project.index}</span>
+              <Image
+                class="project-thumb"
+                src={project.image}
+                alt=""
+                width={400}
+                height={250}
+                widths={[400, 800]}
+                sizes="(max-width: 767px) 320px, 200px"
+                format="webp"
+                loading="lazy"
+                decoding="async"
+              />
+              <a
+                class="project-link"
+                href={project.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-font-mono
+              >{project.name}</a>
+            </li>
+          ))
+        }
+      </ul>
 
-    <a class="back-link" href={BASE}>← 回到首页</a>
-  </div>
-</BlogLayout>
+      <a class="back-link" href={BASE}>← 回到首页</a>
+    </div>
+  </main>
+</BaseLayout>
 
 <style>
+  .projects-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    padding: 40px var(--page-gutter) 56px;
+  }
+
   .projects-page {
     display: flex;
     flex: 1;
@@ -186,6 +197,10 @@ const projects = [
   }
 
   @media (max-width: 767px) {
+    .projects-main {
+      padding: 28px 20px 40px;
+    }
+
     .page-head {
       padding-bottom: 16px;
     }
@@ -194,7 +209,6 @@ const projects = [
       grid-template-columns: 56px minmax(0, 1fr);
       align-items: start;
       row-gap: 16px;
-      padding: 24px 0;
     }
 
     .project-index {

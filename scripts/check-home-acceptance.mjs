@@ -1255,13 +1255,13 @@ check('关于页 timeline：轴上刻线、等宽日期、三段任职倒序 + �
   const dates = ['2026-08 至今', '2019-05 至 2026-08', '2016-03 至 2019-04'];
   const timelineBlock = aboutHtml.match(/<ol\b[^>]*class="[^"]*timeline[^"]*"[^>]*>[\s\S]*?<\/ol>/)?.[0] ?? '';
   if (!timelineBlock) throw new Error('关于页缺少 timeline 列表');
-  const indices = [...orgs.map((s) => timelineBlock.indexOf(s)), ...dates.map((s) => timelineBlock.indexOf(s))];
-  if (indices.some((i) => i === -1)) throw new Error(`关于页 timeline 缺少条目：${orgs.concat(dates).filter((s, i) => indices[i] === -1).join('、')}`);
   const orgIdx = orgs.map((s) => timelineBlock.indexOf(s));
+  const dateIdx = dates.map((s) => timelineBlock.indexOf(s));
+  const indices = [...orgIdx, ...dateIdx];
+  if (indices.some((i) => i === -1)) throw new Error(`关于页 timeline 缺少条目：${orgs.concat(dates).filter((s, i) => indices[i] === -1).join('、')}`);
   if (!(orgIdx[0] < orgIdx[1] && orgIdx[1] < orgIdx[2] && orgIdx[2] < orgIdx[3])) {
     throw new Error('关于页 timeline 应按九方 → 平安 → 享途 → 上海大学倒序排列');
   }
-  const dateIdx = dates.map((s) => timelineBlock.indexOf(s));
   if (!(dateIdx[0] < dateIdx[1] && dateIdx[1] < dateIdx[2])) {
     throw new Error('关于页 timeline 日期应随任职按原文倒序排列');
   }

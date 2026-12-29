@@ -55,9 +55,8 @@ export function buildFontLoadRequests(options: {
   const requests: FontLoadRequest[] = [
     { font: '400 16px "LXGW WenKai"', text: sample },
   ];
-  const code = options.hasCode ? collectCodeSample(options.codeText ?? '') : '';
-  const mono = collectCodeSample(options.monoText ?? '');
-  const intelSample = collectCodeSample(`${code}${mono}`);
+  const rawIntel = `${options.hasCode ? (options.codeText ?? '') : ''}${options.monoText ?? ''}`;
+  const intelSample = collectCodeSample(rawIntel);
   if (intelSample) {
     requests.push({ font: '400 16px "Intel One Mono"', text: intelSample });
   }
