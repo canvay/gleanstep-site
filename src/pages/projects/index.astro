@@ -1,0 +1,235 @@
+---
+import { Image } from 'astro:assets';
+import BlogLayout from '../../layouts/BlogLayout.astro';
+import { BASE } from '../../lib/base';
+import coachShot from '../../assets/projects/tvbox_coach.webp';
+import hubShot from '../../assets/projects/tvbox_hub.webp';
+
+const projects = [
+  { index: '01', name: 'tvbox_coach', url: 'https://github.com/canvay/tvbox_coach', image: coachShot },
+  { index: '02', name: 'tvbox_hub', url: 'https://github.com/canvay/tvbox_hub', image: hubShot },
+];
+---
+
+<BlogLayout title="作品 —— 拾阶 Gleanstep">
+  <div class="projects-page">
+    <header class="page-head">
+      <h1 class="page-title">作品</h1>
+    </header>
+
+    <ul class="project-list">
+      {
+        projects.map((project) => (
+          <li class="project-row">
+            <span class="project-index" aria-hidden="true" data-font-mono>{project.index}</span>
+            <Image
+              class="project-thumb"
+              src={project.image}
+              alt=""
+              width={400}
+              height={250}
+              widths={[400, 800]}
+              sizes="(max-width: 767px) 320px, 200px"
+              format="webp"
+              loading="lazy"
+              decoding="async"
+            />
+            <a
+              class="project-link"
+              href={project.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-font-mono
+            >{project.name}</a>
+          </li>
+        ))
+      }
+    </ul>
+
+    <a class="back-link" href={BASE}>← 回到首页</a>
+  </div>
+</BlogLayout>
+
+<style>
+  .projects-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    max-width: 860px;
+    min-width: 0;
+    margin: 0 auto;
+  }
+
+  .page-head {
+    padding-bottom: 20px;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 12%, transparent);
+  }
+
+  .page-title {
+    margin: 0;
+    color: var(--color-fg);
+    font-size: clamp(28px, 3vw, 34px);
+    font-weight: 400;
+    letter-spacing: 0.14em;
+    line-height: 1.2;
+  }
+
+  .project-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .project-row {
+    display: grid;
+    grid-template-columns: 56px 200px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 24px;
+    padding: 28px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 8%, transparent);
+    min-width: 0;
+  }
+
+  .project-index {
+    color: var(--color-fg-faint);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+  }
+
+  .project-thumb {
+    display: block;
+    width: 200px;
+    height: 125px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    object-fit: cover;
+    opacity: 0.9;
+    transition:
+      opacity 0.25s ease,
+      filter 0.25s ease;
+  }
+
+  :global(.dark) .project-thumb {
+    filter: brightness(0.88) saturate(0.85);
+  }
+
+  .project-row:hover .project-thumb,
+  .project-row:focus-within .project-thumb {
+    opacity: 1;
+    filter: none;
+  }
+
+  .project-link {
+    justify-self: start;
+    color: var(--color-fg);
+    font-family: var(--font-mono);
+    font-size: clamp(22px, 2.4vw, 26px);
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    line-height: 1.3;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    transition: color 0.2s ease;
+  }
+
+  .project-link::after {
+    content: '↗';
+    display: inline-block;
+    margin-left: 0.28em;
+    color: var(--color-fg-faint);
+    font-size: 0.72em;
+    transition:
+      color 0.2s ease,
+      transform 0.2s ease;
+  }
+
+  .project-link:hover,
+  .project-link:focus-visible {
+    color: var(--color-qing);
+    outline: none;
+  }
+
+  .project-link:hover::after,
+  .project-link:focus-visible::after {
+    color: var(--color-qing);
+    transform: translate(3px, -3px);
+  }
+
+  .project-link:focus-visible {
+    outline: 2px dashed var(--color-qing);
+    outline-offset: 4px;
+  }
+
+  .back-link {
+    align-self: flex-start;
+    margin-top: 48px;
+    padding-bottom: 2px;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 30%, transparent);
+    color: var(--color-fg-soft);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-decoration: none;
+    transition:
+      color 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .back-link:hover,
+  .back-link:focus-visible {
+    color: var(--color-qing);
+    border-bottom-color: var(--color-qing);
+    outline: none;
+  }
+
+  @media (max-width: 767px) {
+    .page-head {
+      padding-bottom: 16px;
+    }
+
+    .project-row {
+      grid-template-columns: 56px minmax(0, 1fr);
+      align-items: start;
+      row-gap: 16px;
+      padding: 24px 0;
+    }
+
+    .project-index {
+      grid-column: 1;
+      grid-row: 1;
+      align-self: center;
+    }
+
+    .project-link {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: center;
+    }
+
+    .project-thumb {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      width: 100%;
+      max-width: 320px;
+      height: auto;
+      aspect-ratio: 16 / 10;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .project-link,
+    .project-link::after,
+    .project-thumb,
+    .back-link {
+      transition: none;
+    }
+
+    .project-link:hover::after,
+    .project-link:focus-visible::after {
+      transform: none;
+    }
+  }
+</style>

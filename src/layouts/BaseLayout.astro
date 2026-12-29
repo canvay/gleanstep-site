@@ -77,10 +77,13 @@ const { title, description = '拾阶 Gleanstep —— 个人名片、博客与�
         const pageText = gatedEls.map((el) => el.textContent ?? '').join('');
         const codeEls = Array.from(document.querySelectorAll('pre, code, .astro-code'));
         const codeText = codeEls.map((el) => el.textContent ?? '').join('\n');
+        const monoEls = Array.from(document.querySelectorAll('[data-font-mono]'));
+        const monoText = monoEls.map((el) => el.textContent ?? '').join('');
         const requests = buildFontLoadRequests({
           text: pageText,
           hasCode: codeEls.length > 0,
           codeText,
+          monoText,
         });
 
         let settled = false;

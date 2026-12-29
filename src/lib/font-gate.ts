@@ -1,7 +1,7 @@
 /**
  * 全站字体加载门禁的纯逻辑（#28 / #29）：
  * - 3 秒超时阈值与页面字符样本采集（供 document.fonts.load 只请求当前页面需要的文楷分片）；
- * - 中文与英文/数字统一由霞鹜文楷呈现；代码页额外等待 Intel One Mono；
+ * - 中文与英文/数字统一由霞鹜文楷呈现；代码块与等宽正文（[data-font-mono]）额外等待 Intel One Mono；
  * - 无 DOM 依赖，供 BaseLayout 客户端脚本与单元测试复用。
  */
 export const FONT_GATE_TIMEOUT_MS = 3000;
@@ -42,20 +42,24 @@ export function collectCodeSample(text: string): string {
 /**
  * 生成当前页面需要等待的字体请求：
  * 文楷按页面实际用字触发对应分片（英文/数字也在文楷 core 内）；
- * 代码页才等待 Intel One Mono（代码注释中的汉字由文楷回退呈现）。
+ * 代码块或等宽正文（[data-font-mono]）才等待 Intel One Mono
+ * （其中的汉字由文楷回退呈现）。
  */
 export function buildFontLoadRequests(options: {
   text: string;
   hasCode: boolean;
   codeText?: string;
+  monoText?: string;
 }): FontLoadRequest[] {
   const sample = collectFontSample(options.text) || DEFAULT_FONT_SAMPLE;
   const requests: FontLoadRequest[] = [
     { font: '400 16px "LXGW WenKai"', text: sample },
   ];
-  if (options.hasCode) {
-    const code = collectCodeSample(options.codeText ?? '');
-    if (code) requests.push({ font: '400 16px "Intel One Mono"', text: code });
+  const code = options.hasCode ? collectCodeSample(options.codeText ?? '') : '';
+  const mono = collectCodeSample(options.monoText ?? '');
+  const intelSample = collectCodeSample(`${code}${mono}`);
+  if (intelSample) {
+    requests.push({ font: '400 16px "Intel One Mono"', text: intelSample });
   }
   return requests;
 }

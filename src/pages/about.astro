@@ -3,9 +3,127 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 ---
 
 <BaseLayout title="关于 —— 拾阶 Gleanstep" description="关于拾阶与拾阶背后的人。">
-  <main class="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-6 px-6 py-16 text-center" data-font-gate>
-    <h1 class="text-5xl tracking-[0.2em]">我</h1>
-    <p class="max-w-2xl text-left leading-loose text-fg-soft">资深前端研发，10 年以上开发经验，现从事 AI 全栈开发。上海大学信息与计算科学本科毕业。先后任职于上海九方智能云科技有限公司（AI 全栈开发工程师，2026-08 至今）、平安健康互联网股份有限公司（前端开发工程师，2019-05 至 2026-08）、上海享途网络科技有限公司（前端开发工程师，2016-03 至 2019-04），业务涉及 AI 平台、医疗健康与汽车服务。熟悉 React / TypeScript 与前端工程化，长期交付 PC 中后台、SaaS 系统及 H5 / 小程序 / React Native 跨端应用，曾任前端小组长，负责技术选型与团队管理；在 AI 全栈、IM 长连接与音视频稳定性治理方面也有持续积累。</p>
-    <a href={import.meta.env.BASE_URL} class="mt-4 border-b border-fg/30 pb-0.5 text-fg-soft transition-colors hover:border-qing hover:text-qing">← 回到首页</a>
+  <main class="about-page mx-auto flex w-full max-w-2xl flex-1 flex-col items-start px-6 py-16 text-left" data-font-gate>
+    <h1 class="about-title">我</h1>
+    <p class="about-bio">资深前端研发，10 年以上开发经验，现从事 AI 全栈开发。上海大学信息与计算科学本科毕业。先后任职于上海九方智能云科技有限公司（AI 全栈开发工程师，2026-08 至今）、平安健康互联网股份有限公司（前端开发工程师，2019-05 至 2026-08）、上海享途网络科技有限公司（前端开发工程师，2016-03 至 2019-04），业务涉及 AI 平台、医疗健康与汽车服务。熟悉 React / TypeScript 与前端工程化，长期交付 PC 中后台、SaaS 系统及 H5 / 小程序 / React Native 跨端应用，曾任前端小组长，负责技术选型与团队管理；在 AI 全栈、IM 长连接与音视频稳定性治理方面也有持续积累。</p>
+    <ol class="timeline">
+      <li class="timeline-item">
+        <span class="timeline-date" data-font-mono>2026-08 至今</span>
+        <span class="timeline-org">上海九方智能云科技有限公司</span>
+        <span class="timeline-role">AI 全栈开发工程师</span>
+      </li>
+      <li class="timeline-item">
+        <span class="timeline-date" data-font-mono>2019-05 至 2026-08</span>
+        <span class="timeline-org">平安健康互联网股份有限公司</span>
+        <span class="timeline-role">前端开发工程师</span>
+      </li>
+      <li class="timeline-item">
+        <span class="timeline-date" data-font-mono>2016-03 至 2019-04</span>
+        <span class="timeline-org">上海享途网络科技有限公司</span>
+        <span class="timeline-role">前端开发工程师</span>
+      </li>
+      <li class="timeline-item">
+        <span class="timeline-date" aria-hidden="true"></span>
+        <span class="timeline-org">上海大学信息与计算科学本科</span>
+      </li>
+    </ol>
+    <a href={import.meta.env.BASE_URL} class="about-back">← 回到首页</a>
   </main>
 </BaseLayout>
+
+<style>
+  .about-title {
+    margin: 0;
+    color: var(--color-fg);
+    font-size: 3rem;
+    font-weight: 400;
+    letter-spacing: 0.2em;
+    line-height: 1.15;
+  }
+
+  .about-bio {
+    width: 100%;
+    margin: 24px 0 0;
+    color: var(--color-fg-soft);
+    line-height: 2;
+  }
+
+  .timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    width: 100%;
+    margin: 56px 0 0;
+    padding: 0 0 0 24px;
+    border-left: 1px solid color-mix(in srgb, var(--color-fg) 16%, transparent);
+    list-style: none;
+  }
+
+  .timeline-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .timeline-item::before {
+    content: '';
+    position: absolute;
+    top: 0.62em;
+    left: -24px;
+    width: 6px;
+    height: 1px;
+    background-color: var(--color-fg-faint);
+  }
+
+  .timeline-date {
+    display: block;
+    min-height: 1.6em;
+    color: var(--color-fg-faint);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    letter-spacing: 0.04em;
+    line-height: 1.6;
+  }
+
+  .timeline-org {
+    color: var(--color-fg);
+    font-size: 17px;
+    letter-spacing: 0.02em;
+    line-height: 1.6;
+  }
+
+  .timeline-role {
+    color: var(--color-fg-faint);
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    line-height: 1.6;
+  }
+
+  .about-back {
+    margin-top: 48px;
+    padding-bottom: 2px;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-fg) 30%, transparent);
+    color: var(--color-fg-soft);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-decoration: none;
+    transition:
+      color 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .about-back:hover,
+  .about-back:focus-visible {
+    color: var(--color-qing);
+    border-bottom-color: var(--color-qing);
+    outline: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .about-back {
+      transition: none;
+    }
+  }
+</style>

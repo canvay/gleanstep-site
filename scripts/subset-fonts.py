@@ -3,7 +3,7 @@
 两字体子集化脚本（#29 修订 / #32 性能优化）：
 - 中文与英文/数字：霞鹜文楷 LXGW WenKai（A5），按页面实际用字拆成多个互不重叠（unicode-range 不相交）的
   <100KB woff2 分片：core 只覆盖首屏关键页（首页）用字、固定文案、HUD 动态文案与基本拉丁字符（英文/数字）；
-  pages 覆盖 about/tools/blog 等内页共用字；shared 覆盖多篇文章共用字；每篇文章独有字单独分片。
+  pages 覆盖 about/projects/tools/blog 等内页共用字；shared 覆盖多篇文章共用字；每篇文章独有字单独分片。
   浏览器只加载当前页面实际用到的分片（#32：首页仅加载一个 ~25KB 的 core 分片并预加载）。
 - 代码：Intel One Mono（SIL OFL 1.1）：直接复用官方提供 woff2（不修改字体文件，随附官方 OFL 许可）。
 - 生成 `src/assets/fonts/*.woff2` 与 `src/styles/font-faces.css`（含 unicode-range）。
@@ -36,7 +36,7 @@ MAX_GLYPHS_PER_CHUNK = 300
 
 # 全站顶栏/页脚固定文案（构建产物若未包含时也纳入覆盖）
 FIXED_COPY = (
-    "拾阶大道三千，拾阶而上博客工具关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页面印"
+    "拾阶大道三千，拾阶而上博客作品关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页面印"
     "·©2026慢笔记事，不问归期"
 )
 # HUD 按钮在移动端/减动效静帧初始化时会把「暂停攀登」改写为「继续攀登」，该文案不在初始 HTML 中；
@@ -179,7 +179,7 @@ def main() -> int:
             draft_chars |= chars
 
     # 组装文楷分片（全局互不重叠，避免重叠 unicode-range 触发额外下载）：
-    # core（首页 + 固定文案 + 基本拉丁）→ pages（about/tools/blog 等内页共用）
+    # core（首页 + 固定文案 + 基本拉丁）→ pages（about/projects/tools/blog 等内页共用）
     # → shared（多篇文章共用字）→ 每篇文章独有字 → 草稿/额外字符兜底
     pages_required = set(pages_chars)
     pages_chars -= core_chars
