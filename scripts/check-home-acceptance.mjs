@@ -1227,7 +1227,7 @@ check('文楷 core 分片覆盖首页全部用字与 HUD 动态文案（移动�
 
 // ---------- Issue #36：关于页 timeline + /projects 配图作品页（并入 #34 定稿简介与两作品入口） ----------
 const ABOUT_BIO =
-  '资深前端研发，10 年以上开发经验，现从事 AI 全栈开发。上海大学信息与计算科学本科毕业。先后任职于上海九方智能云科技有限公司（AI 全栈开发工程师，2026-08 至今）、平安健康互联网股份有限公司（前端开发工程师，2019-05 至 2026-08）、上海享途网络科技有限公司（前端开发工程师，2016-03 至 2019-04），业务涉及 AI 平台、医疗健康与汽车服务。熟悉 React / TypeScript 与前端工程化，长期交付 PC 中后台、SaaS 系统及 H5 / 小程序 / React Native 跨端应用，曾任前端小组长，负责技术选型与团队管理；在 AI 全栈、IM 长连接与音视频稳定性治理方面也有持续积累。';
+  '资深前端研发，10 年以上开发经验，现从事 AI 全栈开发。业务涉及 AI 平台、医疗健康与汽车服务。熟悉 React / TypeScript 与前端工程化，长期交付 PC 中后台、SaaS 系统及 H5 / 小程序 / React Native 跨端应用，曾任前端小组长，负责技术选型与团队管理；在 AI 全栈、IM 长连接与音视频稳定性治理方面也有持续积累。';
 const PROJECT_LINKS = [
   { name: 'tvbox_coach', url: 'https://github.com/canvay/tvbox_coach', index: '01', asset: 'src/assets/projects/tvbox_coach.webp' },
   { name: 'tvbox_hub', url: 'https://github.com/canvay/tvbox_hub', index: '02', asset: 'src/assets/projects/tvbox_hub.webp' },
@@ -1236,40 +1236,48 @@ const aboutHtml = htmlByFile.get(join(dist, 'about/index.html')) ?? '';
 const projectsHtml = htmlByFile.get(join(dist, 'projects/index.html')) ?? '';
 const toolsHtml = htmlByFile.get(join(dist, 'tools/index.html')) ?? '';
 
-check('关于页逐字展示定稿简介，无占位文案与作品链接', () => {
+check('关于页逐字展示修订稿简介，无占位文案与作品链接', () => {
   const aboutText = htmlToText(aboutHtml);
-  if (!aboutText.includes(ABOUT_BIO)) throw new Error('关于页缺少已确认定稿简介原文（须逐字一致）');
+  if (!aboutText.includes(ABOUT_BIO)) throw new Error('关于页缺少修订稿简介原文（须逐字一致）');
+  const bioMatch = aboutHtml.match(/<p\b[^>]*class="[^"]*about-bio[^"]*"[^>]*>[\s\S]*?<\/p>/)?.[0] ?? '';
+  if (htmlToText(bioMatch).trim() !== ABOUT_BIO) throw new Error('关于页简介正文应与修订稿逐字一致');
   if (aboutText.includes('关于页将在后续补充完整')) throw new Error('关于页仍残留占位文案');
   for (const { name } of PROJECT_LINKS) {
     if (aboutHtml.includes(name)) throw new Error(`关于页不应出现作品名 ${name}`);
   }
 });
 
-check('关于页 timeline：轴上刻线、等宽日期、三段任职倒序 + 教育第四条（日期留空），不新增汉字', () => {
+check('关于页 timeline：轴上刻线、等宽日期、四段经历倒序 + 教育专业小字行，不新增汉字', () => {
   const orgs = [
     '上海九方智能云科技有限公司',
     '平安健康互联网股份有限公司',
     '上海享途网络科技有限公司',
-    '上海大学信息与计算科学本科',
+    '上海大学',
   ];
-  const dates = ['2026-08 至今', '2019-05 至 2026-08', '2016-03 至 2019-04'];
+  const roles = ['AI 全栈开发工程师', '前端开发工程师', '前端开发工程师'];
+  const dates = ['2026-08 至 2026-10', '2019-05 至 2026-08', '2016-03 至 2019-04', '2009-09 至 2013-07'];
   const timelineBlock = aboutHtml.match(/<ol\b[^>]*class="[^"]*timeline[^"]*"[^>]*>[\s\S]*?<\/ol>/)?.[0] ?? '';
   if (!timelineBlock) throw new Error('关于页缺少 timeline 列表');
   const orgIdx = orgs.map((s) => timelineBlock.indexOf(s));
   const dateIdx = dates.map((s) => timelineBlock.indexOf(s));
   const indices = [...orgIdx, ...dateIdx];
   if (indices.some((i) => i === -1)) throw new Error(`关于页 timeline 缺少条目：${orgs.concat(dates).filter((s, i) => indices[i] === -1).join('、')}`);
-  if (!(orgIdx[0] < orgIdx[1] && orgIdx[1] < orgIdx[2] && orgIdx[2] < orgIdx[3])) {
+  if (!orgIdx.every((v, i) => i === 0 || orgIdx[i - 1] < v)) {
     throw new Error('关于页 timeline 应按九方 → 平安 → 享途 → 上海大学倒序排列');
   }
-  if (!(dateIdx[0] < dateIdx[1] && dateIdx[1] < dateIdx[2])) {
-    throw new Error('关于页 timeline 日期应随任职按原文倒序排列');
+  if (!dateIdx.every((v, i) => i === 0 || dateIdx[i - 1] < v)) {
+    throw new Error('关于页 timeline 日期应随经历按时间倒序排列');
   }
+  if (htmlToText(timelineBlock).includes('\u81f3\u4eca')) throw new Error('关于页 timeline 不应残留旧的开放结束日期');
+  if (aboutHtml.includes('上海大学' + '信息与计算科学本科')) throw new Error('关于页不应残留合并的教育条目文案');
   const items = [...timelineBlock.matchAll(/<li\b[^>]*class="[^"]*timeline-item[^"]*"[^>]*>[\s\S]*?<\/li>/g)].map((m) => m[0]);
   if (items.length !== 4) throw new Error(`关于页 timeline 应为 4 条，实际 ${items.length} 条`);
-  const edu = items.find((item) => item.includes('上海大学信息与计算科学本科')) ?? '';
-  if (!/<span\b[^>]*class="[^"]*timeline-date[^"]*"[^>]*><\/span>/.test(edu)) {
-    throw new Error('教育条目日期位应留空');
+  const edu = items.find((item) => item.includes('上海大学') && item.includes('信息与计算科学本科')) ?? '';
+  if (!edu) throw new Error('关于页 timeline 缺少教育条目');
+  const eduDate = edu.match(/<span\b[^>]*class="[^"]*timeline-date[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? '';
+  if (eduDate.trim() !== '2009-09 至 2013-07') throw new Error('教育条目日期应为 2009-09 至 2013-07');
+  if (!/<span\b[^>]*class="[^"]*timeline-org[^"]*"[^>]*>上海大学<\/span>\s*<span\b[^>]*class="[^"]*timeline-major[^"]*"[^>]*>信息与计算科学本科<\/span>/.test(edu)) {
+    throw new Error('教育条目应让专业另起一行');
   }
   const timelineRule = ruleBodies('.timeline').join(' ');
   if (!/border-left:\s*1px solid/.test(timelineRule)) throw new Error('timeline 缺少单侧 1px 竖轴');
@@ -1282,11 +1290,16 @@ check('关于页 timeline：轴上刻线、等宽日期、三段任职倒序 + �
   if (!/font-family:\s*var\(--font-mono\)/.test(dateRule)) throw new Error('timeline 日期应使用 Intel One Mono（var(--font-mono)）');
   if (!/font-size:\s*12\.5px/.test(dateRule)) throw new Error('timeline 日期字号应为 12.5px');
   if (!/color:\s*var\(--color-fg-faint\)/.test(dateRule)) throw new Error('timeline 日期应为淡墨');
+  const majorRule = ruleBodies('.timeline-major').join(' ');
+  if (!/font-size:\s*13px/.test(majorRule) || !/color:\s*var\(--color-fg-faint\)/.test(majorRule)) {
+    throw new Error('教育专业应为 13px 淡墨小字行');
+  }
   const aboutMain = aboutHtml.match(/<main\b[^>]*>[\s\S]*?<\/main>/)?.[0] ?? '';
   if (!/class="[^"]*\bmax-w-2xl\b/.test(aboutMain) || !/class="[^"]*\btext-left\b/.test(aboutMain)) {
     throw new Error('关于页应统一左对齐并使用 max-w-2xl');
   }
-  const allowedHan = new Set([...ABOUT_BIO, ...'我回到首页'].filter((ch) => /\p{Script=Han}/u.test(ch)));
+  const allowedHanSource = [ABOUT_BIO, ...orgs, ...dates, ...roles, '信息与计算科学本科', '我回到首页'].join('');
+  const allowedHan = new Set([...allowedHanSource].filter((ch) => /\p{Script=Han}/u.test(ch)));
   const extraHan = [...new Set([...htmlToText(aboutMain)].filter((ch) => /\p{Script=Han}/u.test(ch) && !allowedHan.has(ch)))];
   if (extraHan.length) throw new Error(`关于页不应新增汉字文案：${extraHan.join('')}`);
 });
