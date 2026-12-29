@@ -89,6 +89,32 @@ const attr = (tag, name) => {
   return m?.[1] ?? '';
 };
 const stripTags = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+const htmlToText = (html) =>
+  html
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+const findFontToolsPython = () =>
+  ['python', 'python3'].find((bin) => {
+    const probe = spawnSync(bin, ['-c', 'import fontTools, brotli'], { encoding: 'utf8', env: process.env });
+    return !probe.error && probe.status === 0;
+  });
+const readWoffCmap = (py, files) => {
+  const pyArgs = [
+    '-c',
+    'import sys,json; from fontTools.ttLib import TTFont\nc=set()\nfor p in sys.argv[1:]:\n    c.update(TTFont(p).getBestCmap().keys())\nprint(json.dumps(sorted(c)))',
+    ...files,
+  ];
+  const res = spawnSync(py, pyArgs, { encoding: 'utf8', env: process.env });
+  if (res.status !== 0) throw new Error(`fontTools 读取失败：${res.stderr?.trim()}`);
+  return new Set(JSON.parse(res.stdout));
+};
 const ruleBodies = (selector, source = cssAll) =>
   [...source.matchAll(new RegExp(`${selector}\\[[^\\]]*\\]\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]);
 const braceBlock = (source, braceIndex) => {
@@ -999,16 +1025,7 @@ check('全站字体加载门禁：JS 等待期隐藏留白无动效、3 秒超�
 check('文楷分片覆盖构建产物与文章源用到的全部字符（含英文/数字基本拉丁）', () => {
   if (!lxgwFontFiles.length) throw new Error('无文楷字体文件');
   const allHtml = htmlFiles.map((f) => readFileSync(f, 'utf8')).join('\n');
-  const text = allHtml
-    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-    .replace(/<style\b[\s\S]*?<\/style>/gi, '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&#x27;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+  const text = htmlToText(allHtml);
   const required = new Set();
   const addRequiredChars = (source) => {
     for (const ch of source) {
@@ -1023,38 +1040,18 @@ check('文楷分片覆盖构建产物与文章源用到的全部字符（含英�
   // 英文/数字统一由文楷呈现：基本拉丁（可打印 ASCII 非空白）全量纳入覆盖
   for (let cp = 0x21; cp <= 0x7e; cp++) required.add(String.fromCharCode(cp));
   const reqArr = [...required].sort();
-  const py = ['python', 'python3'].find((bin) => {
-    const probe = spawnSync(bin, ['-c', 'import fontTools, brotli'], { encoding: 'utf8', env: process.env });
-    return !probe.error && probe.status === 0;
-  });
+  const py = findFontToolsPython();
   if (!py) return 'skip';
-  const pyArgs = [
-    '-c',
-    'import sys,json; from fontTools.ttLib import TTFont\nc=set()\nfor p in sys.argv[1:]:\n    c.update(TTFont(p).getBestCmap().keys())\nprint(json.dumps(sorted(c)))',
-    ...lxgwFontFiles,
-  ];
-  const res = spawnSync(py, pyArgs, { encoding: 'utf8', env: process.env });
-  if (res.status !== 0) throw new Error(`fontTools 读取失败：${res.stderr?.trim()}`);
-  const cmap = new Set(JSON.parse(res.stdout));
+  const cmap = readWoffCmap(py, lxgwFontFiles);
   const missing = reqArr.filter((ch) => !cmap.has(ch.codePointAt(0)));
   if (missing.length) throw new Error(`文楷分片缺字：${missing.join('')}`);
 });
 
 check('Intel One Mono 子集覆盖基本拉丁字符与代码符号', () => {
   if (!intelFontFiles.length) throw new Error('无 Intel One Mono 字体文件');
-  const py = ['python', 'python3'].find((bin) => {
-    const probe = spawnSync(bin, ['-c', 'import fontTools, brotli'], { encoding: 'utf8', env: process.env });
-    return !probe.error && probe.status === 0;
-  });
+  const py = findFontToolsPython();
   if (!py) return 'skip';
-  const pyArgs = [
-    '-c',
-    'import sys,json; from fontTools.ttLib import TTFont\nc=set()\nfor p in sys.argv[1:]:\n    c.update(TTFont(p).getBestCmap().keys())\nprint(json.dumps(sorted(c)))',
-    ...intelFontFiles,
-  ];
-  const res = spawnSync(py, pyArgs, { encoding: 'utf8', env: process.env });
-  if (res.status !== 0) throw new Error(`fontTools 读取失败：${res.stderr?.trim()}`);
-  const cmap = new Set(JSON.parse(res.stdout));
+  const cmap = readWoffCmap(py, intelFontFiles);
   const missing = [];
   for (let cp = 0x21; cp <= 0x7e; cp++) {
     if (!cmap.has(cp)) missing.push(String.fromCharCode(cp));
@@ -1172,6 +1169,50 @@ check('reduced-motion 与移动端静帧保留就绪门禁、取消淡入过渡'
   if (!/border-radius:\s*999px/.test(mobileHud) || !/font-size:\s*11px/.test(mobileHud)) {
     throw new Error('移动端 HUD 应保持右下极简小胶囊（B4）');
   }
+});
+
+// ---------- Issue #32：字体门禁性能红线（首屏 core 预加载/精简、首帧绘制后再跑 diorama） ----------
+check('字体门禁关键路径：head 预加载文楷 core、门禁脚本先于 diorama、core 分片 <32KB', () => {
+  const preload = home.match(/<link\b[^>]*rel="preload"[^>]*>/)?.[0] ?? '';
+  if (!/as="font"/.test(preload) || !/type="font\/woff2"/.test(preload)) {
+    throw new Error('首页 head 缺少字体 preload（as=font / type=font/woff2）');
+  }
+  if (!/crossorigin/.test(preload)) throw new Error('字体 preload 缺少 crossorigin（同源字体需匿名 CORS）');
+  const coreHref = preload.match(/href="([^"]*lxgw-wenkai-core\.[^"]*\.woff2)"/)?.[1];
+  if (!coreHref) throw new Error(`preload 应指向文楷 core 分片：${preload}`);
+  if (!css.includes(coreHref)) throw new Error('CSS @font-face 未引用与 preload 相同的 core 分片');
+  const head = home.match(/<head\b[^>]*>[\s\S]*?<\/head>/)?.[0] ?? '';
+  const gateIdx = home.indexOf('loadingerror');
+  const dioramaModuleIdx = home.search(/<script\b[^>]*src="[^"]*ImmortalDiorama/);
+  if (!head.includes('loadingerror')) throw new Error('字体门禁模块脚本应位于 head');
+  if (dioramaModuleIdx !== -1 && gateIdx > dioramaModuleIdx) {
+    throw new Error('字体门禁脚本应先于 diorama 控制器执行，避免多等一轮脚本请求');
+  }
+  const controllerForGate = jsFiles.find((f) => /ImmortalDiorama\.astro/.test(f));
+  const controllerCode = controllerForGate ? readFileSync(controllerForGate, 'utf8') : '';
+  if (!/requestAnimationFrame\(/.test(controllerCode) || !/setTimeout\(/.test(controllerCode)) {
+    throw new Error('diorama 应在首屏绘制后再执行 three.js（requestAnimationFrame + setTimeout）');
+  }
+  const coreFile = fontFiles.find((f) => /lxgw-wenkai-core\.[^/]*\.woff2$/.test(f));
+  if (!coreFile) throw new Error('缺少文楷 core 分片');
+  const coreSize = statSync(coreFile).size;
+  if (coreSize >= 32 * 1024) {
+    throw new Error(`文楷 core 分片应精简到 <32KB（当前 ${coreSize} 字节）`);
+  }
+});
+
+check('文楷 core 分片覆盖首页全部用字与 HUD 动态文案（移动首页只下载 core 一个字体）', () => {
+  const coreFile = fontFiles.find((f) => /lxgw-wenkai-core\.[^/]*\.woff2$/.test(f));
+  if (!coreFile) throw new Error('缺少文楷 core 分片');
+  const homeText = htmlToText(home);
+  const homeRequired = new Set([...homeText].filter((ch) => !/\s/.test(ch)));
+  for (const ch of '继续攀登暂停攀登') homeRequired.add(ch);
+  for (let cp = 0x21; cp <= 0x7e; cp++) homeRequired.add(String.fromCharCode(cp));
+  const py = findFontToolsPython();
+  if (!py) return 'skip';
+  const coreCmap = readWoffCmap(py, [coreFile]);
+  const missing = [...homeRequired].filter((ch) => !coreCmap.has(ch.codePointAt(0)));
+  if (missing.length) throw new Error(`core 分片未覆盖首页用字（移动首页会触发额外分片）：${missing.join('')}`);
 });
 
 // ---------- 输出 ----------

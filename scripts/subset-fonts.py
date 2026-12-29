@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-两字体子集化脚本（#29 修订）：
+两字体子集化脚本（#29 修订 / #32 性能优化）：
 - 中文与英文/数字：霞鹜文楷 LXGW WenKai（A5），按页面实际用字拆成多个互不重叠（unicode-range 不相交）的
-  <100KB woff2 分片：core 覆盖全站公共页用字与基本拉丁字符（英文/数字）；shared 覆盖多篇文章共用字；
-  每篇文章独有字单独分片。浏览器只加载当前页面实际用到的分片。
+  <100KB woff2 分片：core 只覆盖首屏关键页（首页）用字、固定文案、HUD 动态文案与基本拉丁字符（英文/数字）；
+  pages 覆盖 about/tools/blog 等内页共用字；shared 覆盖多篇文章共用字；每篇文章独有字单独分片。
+  浏览器只加载当前页面实际用到的分片（#32：首页仅加载一个 ~25KB 的 core 分片并预加载）。
 - 代码：Intel One Mono（SIL OFL 1.1）：直接复用官方提供 woff2（不修改字体文件，随附官方 OFL 许可）。
 - 生成 `src/assets/fonts/*.woff2` 与 `src/styles/font-faces.css`（含 unicode-range）。
 
@@ -38,8 +39,14 @@ FIXED_COPY = (
     "拾阶大道三千，拾阶而上博客工具关于少年登山画窗后续块接入切换明暗模式全站导航首页前往页面印"
     "·©2026慢笔记事，不问归期"
 )
+# HUD 按钮在移动端/减动效静帧初始化时会把「暂停攀登」改写为「继续攀登」，该文案不在初始 HTML 中；
+# 与固定文案一起并入 core，避免运行期触发额外分片（首页移动端曾因此多下载 ~30KB）。#32
+DYNAMIC_COPY = "继续"
 # 英文/数字由文楷呈现：基本拉丁字符随 core 分片下发（全站每页都会加载）
 ASCII_PRINTABLE = "".join(chr(c) for c in range(0x20, 0x7F))
+# 只保留默认启用特性与竖排替换（vert/vrt2）；不再用 * 打包 fwid/halt/salt/frac 等未启用特性，
+# core 体积因此从 ~67KB 降到 ~25KB（#32）。
+LAYOUT_FEATURES = "ccmp,locl,liga,clig,calt,vert,vrt2"
 
 
 def strip_html_text(source: str) -> str:
@@ -58,7 +65,7 @@ def cjk_chars(text: str) -> set[str]:
     return {ch for ch in text if is_cjk_char(ch)}
 
 
-def run_subset(source: Path, chars: set[str], out: Path, features: str, workdir: Path) -> None:
+def run_subset(source: Path, chars: set[str], out: Path, workdir: Path) -> None:
     text_file = workdir / f"{out.stem}.txt"
     text_file.write_text("".join(sorted(chars)), encoding="utf-8")
     cmd = [
@@ -69,7 +76,7 @@ def run_subset(source: Path, chars: set[str], out: Path, features: str, workdir:
         f"--text-file={text_file}",
         "--flavor=woff2",
         f"--output-file={out}",
-        f"--layout-features={features}",
+        f"--layout-features={LAYOUT_FEATURES}",
     ]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
@@ -136,18 +143,29 @@ def main() -> int:
 
     html_files = sorted(dist.rglob("*.html"))
     article_re = re.compile(r"^blog/[^/]+/index\.html$")
-    core_chars = set(ASCII_PRINTABLE) | cjk_chars(FIXED_COPY)
+    # core 只承载首屏关键页（首页）+ 固定文案 + 基本拉丁；其他内页与文章按页拆片，
+    # 浏览器只下载当前页面实际用到的分片（#32：移动首页只下载 core）。
+    core_chars = set(ASCII_PRINTABLE) | cjk_chars(FIXED_COPY + DYNAMIC_COPY)
     article_chars: dict[str, set[str]] = {}
+    pages_chars: set[str] = set()
 
     for file in html_files:
         rel = file.relative_to(dist).as_posix()
         raw = file.read_text(encoding="utf-8")
         text = strip_html_text(raw)
-        if article_re.match(rel):
+        if rel == "index.html":
+            core_chars |= cjk_chars(text)
+        elif article_re.match(rel):
             slug = rel.split("/")[1]
             article_chars.setdefault(slug, set()).update(cjk_chars(text))
         else:
-            core_chars |= cjk_chars(text)
+            pages_chars |= cjk_chars(text)
+    # BaseLayout 以 ?url 预加载单个 core 分片；core 超过上限会拆成 core-1/core-2，需显式报错
+    if len(core_chars) > MAX_GLYPHS_PER_CHUNK:
+        raise RuntimeError(
+            f"core 字符数 {len(core_chars)} 超过单分片上限 {MAX_GLYPHS_PER_CHUNK}，"
+            "请从 core 移出非首屏用字（pages/article 分片），以保持单个 core 分片可预加载"
+        )
 
     content_dir = ROOT / "src/content/blog"
     draft_chars: set[str] = set()
@@ -161,22 +179,25 @@ def main() -> int:
             draft_chars |= chars
 
     # 组装文楷分片（全局互不重叠，避免重叠 unicode-range 触发额外下载）：
-    # core（全站公共）→ shared（多篇文章共用字，按使用篇数判定）→ 每篇文章独有字 → 草稿/额外字符兜底
+    # core（首页 + 固定文案 + 基本拉丁）→ pages（about/tools/blog 等内页共用）
+    # → shared（多篇文章共用字）→ 每篇文章独有字 → 草稿/额外字符兜底
+    pages_required = set(pages_chars)
+    pages_chars -= core_chars
     article_usage: dict[str, list[str]] = {}
+    remaining_by_article: dict[str, set[str]] = {}
     for slug, chars in article_chars.items():
-        for ch in chars:
-            if ch not in core_chars:
-                article_usage.setdefault(ch, []).append(slug)
+        rest = chars - core_chars - pages_chars
+        remaining_by_article[slug] = rest
+        for ch in rest:
+            article_usage.setdefault(ch, []).append(slug)
     shared_chars = {ch for ch, slugs in article_usage.items() if len(slugs) >= 2}
     unique_by_article: dict[str, set[str]] = {}
-    for slug, chars in article_chars.items():
-        unique_by_article[slug] = {
-            ch for ch in chars
-            if ch not in core_chars and ch not in shared_chars
-        }
+    for slug, chars in remaining_by_article.items():
+        unique_by_article[slug] = chars - shared_chars
 
     lxgw_plan: list[tuple[str, set[str]]] = []
     lxgw_plan.extend(chunk_chars(core_chars, "core", single_label=True))
+    lxgw_plan.extend(chunk_chars(pages_chars, "pages"))
     lxgw_plan.extend(chunk_chars(shared_chars, "shared"))
     for slug in sorted(unique_by_article):
         lxgw_plan.extend(chunk_chars(unique_by_article[slug], slug))
@@ -199,6 +220,7 @@ def main() -> int:
     required_cjk = set(core_chars)
     for chars in article_chars.values():
         required_cjk |= chars
+    required_cjk |= pages_required
     required_cjk |= draft_chars
     missing_plan = required_cjk - assigned
     if missing_plan:
@@ -216,7 +238,7 @@ def main() -> int:
         lxgw_cmaps: list[tuple[str, set[int]]] = []
         for suffix, chars in lxgw_plan:
             out = FONTS_DIR / f"lxgw-wenkai-{suffix}.woff2"
-            run_subset(lxgw_src, chars, out, "*", workdir)
+            run_subset(lxgw_src, chars, out, workdir)
             cmap = cmap_set(out)
             for prev_suffix, prev_cmap in lxgw_cmaps:
                 inter = cmap & prev_cmap

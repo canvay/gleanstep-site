@@ -408,8 +408,16 @@ const DIORAMA_LOAD_TIMEOUT_MS = 8000;
     }
     const api = (window as unknown as { __gleanstepDiorama?: DioramaApi }).__gleanstepDiorama;
     // 与字体门禁并行：Three.js 按需加载，首帧渲染完成后才置 ready；失败回落静帧终态
-    import('../scripts/immortal-mountain.js')
-      .then(() => api?.ready())
-      .catch(() => api?.fail());
+    const loadDiorama = () =>
+      import('../scripts/immortal-mountain.js')
+        .then(() => api?.ready())
+        .catch(() => api?.fail());
+    // 等首屏完成一次绘制再执行 Three.js 大包（解析/场景初始化会长时间占用主线程），
+    // 避免拖住字体门禁解除后的首屏文本绘制（LCP）；diorama 与字体门禁仍并行、各自就绪各自显示。
+    if (document.hidden) {
+      loadDiorama();
+    } else {
+      requestAnimationFrame(() => window.setTimeout(loadDiorama, 0));
+    }
   }
 </script>
