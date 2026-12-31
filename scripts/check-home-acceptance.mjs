@@ -289,7 +289,8 @@ check('两篇转载文章均非 draft，且进入列表/2026 归档/详情/RSS/s
     if (!itemForSlug(reprint.slug)) throw new Error(`列表页缺少 ${reprint.slug} 条目`);
 
     if (!new RegExp(`<section[^>]*id="y-2026"[^>]*>`).test(listHtml)) throw new Error('缺少 2026 年份归档');
-    if (!listHtml.includes('共 3 篇')) throw new Error('列表页总数应为 3 篇');
+    const publishedCount = contentFiles.filter((f) => !isDraftSource(contentSources.get(f))).length;
+    if (!listHtml.includes(`共 ${publishedCount} 篇`)) throw new Error(`列表页总数应为 ${publishedCount} 篇`);
 
     if (!rssXml.includes(reprint.title) || !rssXml.includes(`/gleanstep-site/blog/${reprint.slug}/`)) {
       throw new Error(`RSS 未包含 ${reprint.slug}`);
