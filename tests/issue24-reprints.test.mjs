@@ -33,6 +33,15 @@ const REPRINTS = [
       'https://devxritesh.medium.com/caching-strategies-in-production-how-we-made-our-api-67x-faster-4e514e042e0f?sk=603645eb6dcc7d014a6a22115c17136a',
     sourcePublished: '2026-04-05',
   },
+  {
+    slug: 'message-queues-in-production',
+    title: '生产环境消息队列：从同步地狱到异步天堂',
+    date: '2026-12-31',
+    author: 'Ritesh Roushan',
+    source:
+      'https://devxritesh.medium.com/message-queues-in-production-from-synchronous-hell-to-async-heaven-8c3bf084c907',
+    sourcePublished: '2026-04-12',
+  },
 ];
 
 const readPost = (slug) => readFileSync(join(contentDir, `${slug}.mdx`), 'utf8');
@@ -111,4 +120,28 @@ test('排序/归档/标签筛选：两篇转载按发表先后成为第二、三
     groups.map((g) => [g.year, g.posts.map((p) => p.id)]),
     [[2026, [REPRINTS[1].slug, REPRINTS[0].slug, 'gleanstep-origin']]],
   );
+});
+
+test('第四篇转载《生产环境消息队列》标签、排序与 2026 归档', () => {
+  const latest = REPRINTS[2];
+  const source = readPost(latest.slug);
+  const tags = getBlogTags(source);
+  for (const tag of ['转载', '系统设计', '后端', '消息队列']) assert.ok(tags.includes(tag));
+  assert.ok(source.includes('description: "转载 · '));
+
+  const record = (slug, date, tags) => ({
+    id: slug,
+    data: { title: slug, date: new Date(`${date}T00:00:00.000Z`), tags },
+  });
+  const posts = [
+    record('gleanstep-origin', '2026-12-26', ['随笔']),
+    record('thoughts-on-language-learning', '2026-12-31', ['语言学习']),
+    record(REPRINTS[0].slug, REPRINTS[0].date, ['转载', '系统设计', '后端']),
+    record(REPRINTS[1].slug, REPRINTS[1].date, ['转载', '系统设计', '后端', '缓存']),
+    record(latest.slug, latest.date, tags),
+  ];
+  assert.equal(selectPublishedPosts(posts)[0].id, latest.slug);
+  assert.ok(filterPostsByTag(posts, '转载').map((p) => p.id).includes(latest.slug));
+  assert.ok(filterPostsByTag(posts, '消息队列').map((p) => p.id).includes(latest.slug));
+  assert.equal(groupPostsByYear(posts)[0].posts[0].id, latest.slug);
 });
