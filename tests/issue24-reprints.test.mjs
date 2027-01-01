@@ -42,6 +42,15 @@ const REPRINTS = [
       'https://devxritesh.medium.com/message-queues-in-production-from-synchronous-hell-to-async-heaven-8c3bf084c907',
     sourcePublished: '2026-04-12',
   },
+  {
+    slug: 'load-balancing-horizontal-scaling-in-production',
+    title: '生产环境负载均衡与水平扩展：从单台服务器到无限扩展',
+    date: '2027-01-01',
+    author: 'Ritesh Roushan',
+    source:
+      'https://devxritesh.medium.com/load-balancing-horizontal-scaling-in-production-from-one-server-to-unlimited-scale-2f6d211a939f?sk=a4e083b6313c4b190b0ac721f170b2ae',
+    sourcePublished: '2026-04-19',
+  },
 ];
 
 const readPost = (slug) => readFileSync(join(contentDir, `${slug}.mdx`), 'utf8');
@@ -144,4 +153,29 @@ test('第四篇转载《生产环境消息队列》标签、排序与 2026 归�
   assert.ok(filterPostsByTag(posts, '转载').map((p) => p.id).includes(latest.slug));
   assert.ok(filterPostsByTag(posts, '消息队列').map((p) => p.id).includes(latest.slug));
   assert.equal(groupPostsByYear(posts)[0].posts[0].id, latest.slug);
+});
+
+test('第五篇转载《生产环境负载均衡与水平扩展》标签、排序与 2027 归档', () => {
+  const latest = REPRINTS[3];
+  const source = readPost(latest.slug);
+  const tags = getBlogTags(source);
+  for (const tag of ['转载', '系统设计', '后端', '负载均衡']) assert.ok(tags.includes(tag));
+  assert.ok(source.includes('description: "转载 · '));
+
+  const record = (slug, date, tags) => ({
+    id: slug,
+    data: { title: slug, date: new Date(`${date}T00:00:00.000Z`), tags },
+  });
+  const posts = [
+    record('gleanstep-origin', '2026-12-26', ['随笔']),
+    record(REPRINTS[2].slug, REPRINTS[2].date, ['转载', '系统设计', '后端', '消息队列']),
+    record(latest.slug, latest.date, tags),
+  ];
+  assert.equal(selectPublishedPosts(posts)[0].id, latest.slug);
+  assert.ok(filterPostsByTag(posts, '转载').map((p) => p.id).includes(latest.slug));
+  assert.ok(filterPostsByTag(posts, '负载均衡').map((p) => p.id).includes(latest.slug));
+  assert.deepEqual(
+    groupPostsByYear(posts).map((g) => [g.year, g.posts.map((p) => p.id)]),
+    [[2027, [latest.slug]], [2026, [REPRINTS[2].slug, 'gleanstep-origin']]],
+  );
 });

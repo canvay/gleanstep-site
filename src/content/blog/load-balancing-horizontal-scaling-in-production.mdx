@@ -1,0 +1,1173 @@
+---
+title: "生产环境负载均衡与水平扩展：从单台服务器到无限扩展"
+date: 2027-01-01
+tags:
+  - 转载
+  - 系统设计
+  - 后端
+  - 负载均衡
+description: "转载 · 负载均衡算法、水平扩展模式、自动扩缩容策略与高可用架构完整指南。"
+author: "Ritesh Roushan"
+source: "https://devxritesh.medium.com/load-balancing-horizontal-scaling-in-production-from-one-server-to-unlimited-scale-2f6d211a939f?sk=a4e083b6313c4b190b0ac721f170b2ae"
+sourcePublished: 2026-04-19
+draft: false
+---
+
+> **转载声明**：本文系转载，作者 Ritesh Roushan，原文于 2026-04-19 发表于 Medium（<a href="https://devxritesh.medium.com/load-balancing-horizontal-scaling-in-production-from-one-server-to-unlimited-scale-2f6d211a939f?sk=a4e083b6313c4b190b0ac721f170b2ae" target="_blank" rel="noopener noreferrer">原文链接</a>）。中文翻译仅供学习交流，版权归原作者所有。
+
+## 系统设计系列第 4 周 -> 负载均衡算法、水平扩展模式、自动扩缩容策略与高可用架构完整指南
+
+*非会员：* [*点此阅读*](https://devxritesh.medium.com/load-balancing-horizontal-scaling-in-production-from-one-server-to-unlimited-scale-2f6d211a939f?sk=a4e083b6313c4b190b0ac721f170b2ae)
+
+## 引言
+
+在 10,000 个并发用户时，一台服务器崩了。
+
+所有流量都由这一台服务器扛着。
+
+CPU 100%。
+
+内存占满。
+
+响应时间攀升到 30 秒。
+
+然后彻底宕机。
+
+问题不在代码。
+
+代码没问题。
+
+问题在于架构试图用有限的资源去承接无限的增长。
+
+- 于是负载均衡与水平扩展登场了。
+- 同样是 10,000 个用户，分摊到 4 台服务器上。
+- 每台服务器 CPU 25%。
+- 响应时间 200ms。
+- 零崩溃。
+
+***而且令人意外的是：比单台高性能服务器便宜 60%。***
+
+这是一份生产环境负载均衡与水平扩展的完整指南——不谈理论，只讲真实可用的模式，让系统今天能扛住 10,000 用户、明天能扛住 100,000 用户，而无需重写代码。
+
+**你将学到：**
+
+- 单台服务器为什么会崩，以及负载均衡如何解决它
+- 负载均衡算法（什么时候该用哪一种）
+- 健康检查与自动故障转移
+- 水平扩展 vs 垂直扩展（成本对比）
+- 无状态架构的要求
+- 自动扩缩容策略
+- 生产环境配置示例
+
+读完之后，你会明白如何通过加服务器而不是重写代码来扩展系统。
+
+先从单台服务器为什么会垮说起。
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*5uRc9Hna6vn6fkwyeHoLlw.png)
+
+## 第 1 部分：单台服务器的问题
+
+### 当「一」变成「无」
+
+大多数应用一开始都跑在单台服务器上。
+
+很简单：
+
+```text
+所有用户 → 一台服务器 → 数据库
+```
+
+在出问题之前，它一直运行得很好。
+
+**真实场景：**
+
+- 产品发布。
+- 营销活动。
+- 预计每分钟 500 个用户。
+- 服务器压测到 1,000 并发用户。
+
+发布时间线：
+
+- 9:00 AM：公告上线
+- 9:05 AM：2,000 个用户涌入（预期的 4 倍）
+- 9:06 AM：服务器 CPU 达到 80%
+- 9:07 AM：响应时间达到 5 秒
+- 9:08 AM：5,000 个用户（预期的 10 倍）
+- 9:09 AM：服务器 CPU 达到 100%
+- 9:10 AM：服务器停止响应
+- 9:11 AM：彻底崩溃
+
+恢复尝试全部失败。
+
+重启服务器？
+
+它立刻又冲到 100% CPU，两分钟内再次崩溃。
+
+流量超过了容量。
+
+怎么重启都没用。
+
+**结果：**
+
+- 发布失败。
+- 用户流失。
+- 以不该上的理由冲上社交媒体热搜。
+
+### 单台服务器为什么会失败
+
+**问题 1：容量固定**
+
+服务器有物理上限：
+
+- CPU 核心数：不可能凭空变出更多
+- 内存：开通时就定死了
+- 网络带宽：受硬件限制
+- 磁盘 I/O：受硬件制约
+
+流量超过了这些上限？
+
+服务器就挂了。
+
+**问题 2：单点故障**
+
+```text
+服务器崩溃 → 100% 的用户受影响
+```
+- 没有冗余。
+- 没有备份。
+- 一处故障 = 全站停机。
+
+**问题 3：危机中无法扩容**
+
+- 流量突增了？
+- 没办法在危机当下加容量。
+- 开通一台更大的服务器要 15–30 分钟。
+- 到那时，用户早就走了。
+
+**问题 4：扩容昂贵**
+
+需要更多容量？
+
+可选方案：
+
+- 升级到更大的服务器（需要停机）
+- 迁移到更大的实例（复杂、有风险）
+- 接受增长被卡住
+
+全都贵。
+
+全都慢。
+
+全都有风险。
+
+**垂直扩展的成本：**
+
+- 第 1 个月：4 核、16GB 内存 → $200/月
+- 第 3 个月：8 核、32GB 内存 → $400/月
+- 第 6 个月：16 核、64GB 内存 → $800/月
+- 第 9 个月：32 核、128GB 内存 → $2,000/月
+
+成本呈指数级增长。
+
+而且最终会撞上物理上限——买不到 128 核的服务器。
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*LtnSbzcOiek6knbkTGl_7Q.png)
+
+## 第 2 部分：负载均衡 → 解决方案
+
+### 什么是负载均衡器？
+
+把负载均衡器想象成餐厅的迎宾领位员。
+
+没有领位员：
+
+- 客人一窝蜂冲向任意空桌
+- 有些桌挤爆了
+- 另一些桌空着
+- 一片混乱
+
+有领位员：
+
+- 均匀分配客人
+- 每张桌都得到公平的客流
+- 运转顺畅
+
+负载均衡器就是你服务器的领位员。
+
+它位于用户与应用服务器之间，把流量均匀分发出去。
+
+**基础架构：**
+
+```text
+用户
+  ↓
+负载均衡器
+  ├→ 服务器 1
+  ├→ 服务器 2
+  ├→ 服务器 3
+  └→ 服务器 4
+```
+
+### 它是如何工作的：
+
+```text
+用户发起请求 → 负载均衡器接收 → 选择由哪台服务器处理
+→ 转发请求 → 服务器响应 → 负载均衡器把响应返回给用户
+```
+
+用户永远不知道是哪台服务器处理了自己的请求。
+
+他们只知道响应很快。
+
+**代码不用改：**
+
+你的应用代码保持原样。
+
+之前：
+
+```text
+# 应用运行在 http://server1.com
+
+@app.get("/api/users")
+def get_users():
+    return db.query("SELECT * FROM users")
+```
+
+加上负载均衡之后：
+
+```python
+# 完全相同的代码
+# 现在运行在 server1、server2、server3、server4 上
+# 负载均衡器位于 http://api.example.com，负责分发流量
+
+@app.get("/api/users")
+def get_users():
+    return db.query("SELECT * FROM users")
+```
+
+零代码改动。
+
+只改基础设施。
+
+### 好处
+
+**1\. 负载分散**
+
+- 10,000 个用户分摊到 4 台服务器 = 每台 2,500 个
+- CPU 轻松地停在 25%，而不是 100%
+- 保持快速响应
+
+**2\. 高可用**
+
+- 服务器 1 崩了？
+- 流量转到 2、3、4
+- 仍有 75% 容量，而不是 0%
+- 用户只会感到略微变慢，而不是整体故障
+
+**3\. 零停机部署**
+
+- 部署到服务器 1，把它从轮询队列中摘除
+- 部署到服务器 2，再摘除
+- 对所有服务器依次进行
+- 用户毫无感知
+
+**4\. 水平扩展**
+
+- 流量变多？→ 加服务器
+- 流量变少？→ 减服务器
+- 容量与需求匹配
+
+## 第 3 部分：负载均衡算法
+
+负载均衡器本身并不「聪明」。
+
+它按算法行事。
+
+选错算法？
+
+你这个「均衡」的系统就会变得不均衡。
+
+### 算法 1：轮询（Round Robin）
+
+**工作原理：**
+
+像发牌一样轮流分配。
+
+```python
+请求 1 → 服务器 A
+请求 2 → 服务器 B
+请求 3 → 服务器 C
+请求 4 → 服务器 A（循环）
+```
+
+**优点：**
+
+- 简单
+- 可预测
+- 分配公平
+
+**缺点：**
+
+- 忽略服务器容量差异
+- 忽略当前负载
+- 把所有请求都当成等价的
+
+**何时使用：** 所有服务器配置相同，所有请求耗时相近。
+
+**配置（Nginx）：**
+
+```text
+upstream backend {
+    server backend1.example.com;
+    server backend2.example.com;
+    server backend3.example.com;
+}
+```
+
+### 算法 2：加权轮询（Weighted Round Robin）
+
+**基础轮询的问题：**
+
+- 服务器 A：16 核、64GB 内存（强）
+- 服务器 B：4 核、16GB 内存（弱）
+- 服务器 C：8 核、32GB 内存（中）
+
+轮询给每台各分 33% 的流量。
+
+**结果：**
+
+- 服务器 A 利用率不足
+- 服务器 B 被压垮
+- 不均衡
+
+**解决方案：权重**
+
+按容量分配权重：
+
+```text
+upstream backend {
+    server backend1.example.com weight=4;  # 强
+    server backend2.example.com weight=1;  # 弱
+    server backend3.example.com weight=2;  # 中
+}
+```
+
+流量分配：
+
+- 服务器 A：57% (4/7)
+- 服务器 B：14% (1/7)
+- 服务器 C：29% (2/7)
+
+利用率与容量相匹配。
+
+**何时使用：**
+
+- 硬件异构、服务器规格不同。
+
+### 算法 3：最少连接（Least Connections）
+
+**工作原理：**
+
+把请求发给当前活跃连接数最少的服务器。
+
+当前状态：
+
+- 服务器 A：50 个连接
+- 服务器 B：30 个连接
+- 服务器 C：45 个连接
+
+新请求 → 服务器 B（最少：30）
+
+**为什么这很重要：**
+
+并非所有请求耗时都一样：
+
+- 简单查询：50ms
+- 复杂报表：30 秒
+
+最少连接能考虑到这一点。
+
+耗时长的请求会一直占着连接。
+
+最少连接可以避免长请求把某台服务器压过载。
+
+**配置：**
+
+```text
+upstream backend {
+    least_conn;
+    server backend1.example.com;
+    server backend2.example.com;
+    server backend3.example.com;
+}
+```
+
+**何时使用：**
+
+- 请求耗时波动大
+- 存在长时间运行的请求
+- WebSocket 连接
+- 流式响应
+
+### 算法 4：IP 哈希（会话保持 / Sticky Sessions）
+
+**工作原理：**
+
+用客户端 IP 决定分配到哪台服务器：
+
+```text
+server_index = hash(client_ip) % num_servers
+```
+
+同一个用户总是被分到同一台服务器。
+
+**为什么？**
+
+会话数据存在某台特定服务器上：
+
+- 购物车
+- 登录状态
+- 用户偏好
+
+示例：
+
+- 用户 192.168.1.100 → 总是服务器 B
+- 用户 10.0.0.50 → 总是服务器 A
+
+**配置：**
+
+```text
+upstream backend {
+    ip_hash;
+    server backend1.example.com;
+    server backend2.example.com;
+    server backend3.example.com;
+}
+```
+
+**问题：**
+
+- 增加或移除服务器会改变哈希结果。
+- 用户会突然被分到别的服务器。
+- 会话丢失。
+
+**更好的方案：** 把会话存到 Redis（后文详述）。
+
+**何时使用：** 无法重构会话存储的老旧应用。
+
+### 算法 5：最短响应时间（Least Response Time）
+
+**工作原理：**
+
+跟踪每台服务器的响应时间。
+
+把请求发给最快的一台。
+
+服务器性能（最近 100 个请求）：
+
+- 服务器 A：平均 50ms
+- 服务器 B：平均 150ms
+- 服务器 C：平均 90ms
+
+下一个请求 → 服务器 A（最快）
+
+**为什么这是最优解：**
+
+它贴合现实：
+
+- 服务器性能会波动
+- 网络状况会变化
+- 负载并不总是可预测
+
+最短响应时间会根据实际表现自动调整。
+
+**配置（AWS ALB）：**
+
+```text
+{
+  "RoutingAlgorithm": "least_outstanding_requests",
+  "TargetGroup": "backend-servers"
+}
+```
+
+**何时使用：**
+
+- 对性能有要求的生产系统。
+- 值得为此多付出一点复杂度。
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*0TJpA9QD2l5ugZpL4eaP_A.png)
+
+## 第 4 部分：健康检查与故障转移
+
+只有当不健康的服务器会被移出轮询队列时，负载均衡才真正起作用。于是有了健康检查。
+
+### 健康检查如何工作
+
+负载均衡器每隔 N 秒向每台服务器发一次探测请求：
+
+```json
+负载均衡器: GET http://server1:8000/health
+服务器 1: 200 OK
+
+负载均衡器: GET http://server2:8000/health
+服务器 2: <超时 - 无响应>
+负载均衡器: 将服务器 2 标记为不健康，移出轮询队列
+```
+
+### 实现健康检查
+
+**简单的健康检查：**
+
+```text
+@app.get("/health")
+def health_check():
+    return {"status": "healthy"}
+```
+
+**更好的健康检查：**
+
+```python
+@app.get("/health")
+def health_check():
+    # 检查数据库
+    try:
+        db.execute("SELECT 1")
+    except Exception:
+        return Response(status_code=503)
+    
+    # 检查 Redis
+    try:
+        redis.ping()
+    except Exception:
+        return Response(status_code=503)
+    
+    # 检查关键服务
+    if not can_process_requests():
+        return Response(status_code=503)
+    
+    return {
+        "status": "healthy",
+        "timestamp": datetime.now().isoformat(),
+        "version": app_version
+    }
+```
+
+返回：
+
+- `200 OK` → 服务器健康
+- `503 Service Unavailable` → 服务器不健康
+
+### 自动故障转移
+
+**场景：服务器崩溃**
+
+时间线：
+
+```python
+10:30:00 - 服务器 2 正常运行
+10:30:15 - 服务器 2 崩溃
+10:30:20 - 健康检查失败（无响应）
+10:30:25 - 第二次健康检查失败
+10:30:30 - 第三次健康检查失败（标记为不健康）
+10:30:31 - 流量重新分配到服务器 1、3、4
+10:30:32 - 用户零停机感知
+```
+
+**配置：**
+
+```text
+upstream backend {
+    server backend1.example.com;
+    server backend2.example.com;
+    server backend3.example.com;
+    server backend4.example.com;
+    
+    # 健康检查配置
+    check interval=5000 rise=2 fall=3 timeout=3000;
+}
+```
+
+参数说明：
+
+- `interval=5000`：每 5 秒检查一次
+- `rise=2`：连续 2 次成功 = 标记为健康
+- `fall=3`：连续 3 次失败 = 标记为不健康
+- `timeout=3000`：3 秒超时
+
+### 优雅关闭（Graceful Shutdown）
+
+部署新代码时：
+
+**错误做法：**
+
+```text
+# 直接杀掉服务器进程
+kill -9 server_process
+# 处理中的请求全部丢失！
+```
+
+**正确做法：**
+
+```bash
+import signal
+import time
+
+def graceful_shutdown(signum, frame):
+    print("收到关闭信号")
+    
+    # 停止接收新请求
+    server.stop_accepting()
+    
+    # 等待处理中的请求完成（最多 30 秒）
+    timeout = 30
+    while server.has_active_requests() and timeout > 0:
+        time.sleep(1)
+        timeout -= 1
+    
+    # 关闭
+    server.shutdown()
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, graceful_shutdown)
+```
+
+流程：
+
+1. 收到关闭信号
+2. 停止接收新请求
+3. 处理完正在进行的请求
+4. 干净地关闭
+
+零请求丢失。
+
+## 第 5 部分：水平扩展 vs 垂直扩展
+
+***增加容量的两种方式***：买更大的服务器，或者加更多服务器。
+
+### 垂直扩展（Scale UP）
+
+买更大的服务器。
+
+增长路径：
+
+- 第 1 个月：4 核、16GB → $200/月
+- 第 3 个月：8 核、32GB → $400/月
+- 第 6 个月：16 核、64GB → $800/月
+- 第 9 个月：32 核、128GB → $2,000/月
+
+**问题：**
+
+**成本指数增长**
+
+- 更大的服务器不是线性定价
+- 32 核服务器的价钱是 4 核的 10 倍，而不是 8 倍
+
+**物理上限**
+
+- 买不到 1,000 核的服务器
+- 硬件有天花板
+
+**单点故障**
+
+- 一台服务器 = 一个故障点
+- 服务器挂了 = 100% 停机
+
+**升级需要停机**
+
+- 必须停掉服务器
+- 迁移到新硬件
+- 停机 15–60 分钟
+
+### 水平扩展（Scale OUT）
+
+加更多服务器。
+
+增长路径：
+
+- 第 1 个月：1 台服务器（4 核）→ $200/月
+- 第 3 个月：2 台服务器 → $400/月
+- 第 6 个月：4 台服务器 → $800/月
+- 第 9 个月：8 台服务器 → $1,600/月
+
+**好处：**
+
+**线性成本**
+
+- 容量翻倍 = 成本翻倍
+- 扩展开销可预测
+
+**容量近乎无限**
+
+- 需要多少台就加多少台
+- 没有物理上限
+
+**高可用**
+
+- 多台服务器 = 冗余
+- 挂一台 = 其他继续服务
+
+**零停机部署**
+
+- 滚动更新
+- 一次只部署一台服务器
+
+**真实成本对比：**
+
+在 40,000 并发用户时：
+
+垂直扩展：
+
+- 1 台服务器：64 核、256GB 内存
+- 成本：$5,000/月
+- 可用性：99%（单点故障）
+
+水平扩展：
+
+- 20 台服务器：每台 4 核、16GB
+- 成本：$3,000/月
+- 可用性：99.99%（有冗余）
+
+水平扩展便宜 40%，可用性还更高。
+
+## 第 6 部分：无状态架构
+
+要实现水平扩展，你的应用必须是无状态的。
+
+### 有状态 vs 无状态
+
+**有状态（会破坏水平扩展）：**
+
+```python
+# 会话存在服务器内存里
+user_sessions = {}  # 反面教材：内存字典
+
+@app.post("/login")
+def login(user_id: int):
+    user_sessions[user_id] = {"logged_in": True, "cart": []}
+
+@app.get("/cart")
+def get_cart(user_id: int):
+    return user_sessions[user_id]["cart"]
+```
+
+问题：
+
+- 用户登录 → 服务器 1（会话存在这台机器上）
+- 下一个请求 → 负载均衡器分到服务器 2
+- 服务器 2 没有这个会话
+- 用户看起来像是被登出了 (X)
+
+**无状态（水平扩展可行）：**
+
+```python
+# 会话存在 Redis（共享）
+@app.post("/login")
+def login(user_id: int):
+    session_data = {"logged_in": True, "cart": []}
+    redis.set(f"session:{user_id}", json.dumps(session_data), ex=3600)
+
+@app.get("/cart")
+def get_cart(user_id: int):
+    session = json.loads(redis.get(f"session:{user_id}"))
+    return session["cart"]
+```
+
+任何服务器都能处理任何请求。
+
+会话在 Redis 里，所有服务器都能访问。
+
+### 无状态架构的要求
+
+**1\. 不要在本地存会话**
+
+- 内存会话 ✗
+- 本地文件存会话 ✗
+- 用 Redis 存会话 ✓
+- 用数据库存会话 ✓
+
+**2\. 不要在本地存文件**
+
+- 把上传文件存到 `/uploads` 目录 ✗
+- 在 `/tmp` 生成 PDF ✗
+- 上传到 S3 ✓
+- 生成 PDF、上传到 S3、返回 URL ✓
+
+**3\. 共享数据库**
+
+所有服务器连接同一个数据库：
+
+```python
+# 数据库配置（所有服务器一致）
+DATABASE_URL = "postgresql://db.example.com:5432/app"
+```
+
+**4\. 共享缓存**
+
+所有服务器使用同一个 Redis：
+
+```text
+# Redis 配置（所有服务器一致）
+REDIS_URL = "redis://cache.example.com:6379"
+```
+
+### 迁移到无状态
+
+**之前（有状态）：**
+
+```text
+# sessions.py
+sessions = {}  # 内存中
+
+def store_session(user_id, data):
+    sessions[user_id] = data
+
+def get_session(user_id):
+    return sessions.get(user_id)
+```
+
+**之后（无状态）：**
+
+```python
+# sessions.py
+
+import redis
+
+redis_client = redis.Redis(host='cache.example.com')
+
+def store_session(user_id, data):
+    redis_client.setex(
+        f"session:{user_id}",
+        3600,  # 1 小时 TTL
+        json.dumps(data)
+    )
+
+def get_session(user_id):
+    data = redis_client.get(f"session:{user_id}")
+    return json.loads(data) if data else None
+```
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*Rq0BKZscU9xegAB7Rk6nMg.png)
+
+## 第 7 部分：自动扩缩容
+
+自动扩缩容会根据需求增减服务器。
+
+### 什么时候扩缩
+
+**扩容（增加服务器）触发条件：**
+
+- CPU &gt; 70% 持续 5 分钟
+- 内存 &gt; 80% 持续 5 分钟
+- 请求队列 &gt; 100
+
+**缩容（减少服务器）触发条件：**
+
+- CPU &lt; 30% 持续 10 分钟
+- 内存 &lt; 40% 持续 10 分钟
+- 请求队列 &lt; 10
+
+### 自动扩缩容配置
+
+**AWS Auto Scaling：**
+
+```python
+{
+  "AutoScalingGroupName": "app-servers",
+  "MinSize": 2,
+  "MaxSize": 20,
+  "DesiredCapacity": 4,
+  "TargetTrackingConfiguration": {
+    "TargetValue": 70.0,
+    "PredefinedMetricSpecification": {
+      "PredefinedMetricType": "ASGAverageCPUUtilization"
+    }
+  }
+}
+```
+
+参数说明：
+
+- 最小：2 台服务器（始终运行）
+- 最大：20 台服务器（成本上限）
+- 目标：平均 CPU 70%
+- 当前：4 台服务器
+
+**工作原理：**
+
+正常流量（4 台服务器，CPU 50%）：
+
+- 无需扩缩
+
+流量突增（4 台服务器，CPU 85%）：
+
+- 超过目标（70%）
+- 启动 2 台新服务器
+- 现在 6 台服务器，CPU 57%
+- 趋于稳定
+
+流量回落（6 台服务器，CPU 25%）：
+
+- 低于目标（70%）
+- 终止 2 台服务器
+- 现在 4 台服务器，CPU 38%
+- 趋于稳定
+
+### 成本影响
+
+**不使用自动扩缩容：**
+
+始终按峰值容量运行 10 台服务器。
+
+- 高峰时段（每天 4 小时）：需要 10 台
+- 平峰时段（每天 20 小时）：需要 4 台
+- 成本：10 台 × 24 小时 = 240 服务器小时/天
+- 月成本：$3,000
+
+**使用自动扩缩容：**
+
+按需扩缩。
+
+- 高峰时段：10 台 × 4 小时 = 40 服务器小时
+- 平峰时段：4 台 × 20 小时 = 80 服务器小时
+- 合计：120 服务器小时/天
+- 月成本：$1,500
+
+**节省 50% 成本。**
+
+![](https://miro.medium.com/v2/resize:fit:1400/format:webp/1*swVNQPhwNkdYujg6detWRA.png)
+
+## 第 8 部分：生产环境架构
+
+完整的生产环境架构：
+
+```json
+┌─────────────────────┐
+│   CDN (CloudFlare)  │ 静态资源
+└─────────────────────┘
+          ↓
+┌─────────────────────┐
+│  负载均衡器 (LB)     │ SSL 终止
+│   Nginx / AWS ALB   │ 健康检查
+└─────────────────────┘
+    ↓        ↓       ↓
+┌────────┐┌────────┐┌────────┐
+│服务器1 ││服务器2 ││服务器3 │ 自动扩缩容
+│        ││        ││        │ 2–20 个实例
+└────────┘└────────┘└────────┘
+          ↓
+    ┌──────────┐
+    │  Redis   │ 会话存储
+    └──────────┘ 缓存层
+          ↓
+    ┌──────────┐
+    │  数据库   │ 主库
+    │ (Primary)│
+    └──────────┘
+          ↓
+    ┌──────────┐
+    │  数据库   │ 只读副本
+    │ (Replica)│ （第 6 周主题）
+    └──────────┘
+```
+
+### 完整的 Nginx 配置
+
+```text
+# 负载均衡器配置
+upstream app_servers {
+    least_conn;  # 算法
+    
+    # 服务器池
+    server 10.0.1.10:8000 weight=1;
+    server 10.0.1.11:8000 weight=1;
+    server 10.0.1.12:8000 weight=1;
+    server 10.0.1.13:8000 weight=1;
+    
+    # 健康检查
+    check interval=5s fails=3 passes=2 timeout=3s;
+    
+    # 连接限制
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    server_name api.example.com;
+    
+    # 重定向到 HTTPS
+    return 301 https://$server_name$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name api.example.com;
+    
+    # SSL 配置
+    ssl_certificate /etc/ssl/certs/api.crt;
+    ssl_certificate_key /etc/ssl/private/api.key;
+    
+    # 代理设置
+    location / {
+        proxy_pass http://app_servers;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # 超时
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+        
+        # 缓冲
+        proxy_buffering on;
+        proxy_buffer_size 4k;
+        proxy_buffers 8 4k;
+    }
+    
+    # 健康检查端点（公开）
+    location /health {
+        access_log off;
+        return 200 "healthy\n";
+    }
+}
+```
+
+### 监控面板
+
+关键指标：
+
+```text
+from prometheus_client import Counter, Histogram, Gauge
+
+# 请求指标
+request_count = Counter('http_requests_total', '总请求数', ['method', 'endpoint', 'status'])
+request_duration = Histogram('http_request_duration_seconds', '请求耗时')
+
+# 服务器指标  
+active_servers = Gauge('active_servers', '活跃服务器数')
+cpu_usage = Gauge('cpu_usage_percent', 'CPU 使用率', ['server'])
+memory_usage = Gauge('memory_usage_percent', '内存使用率', ['server'])
+
+# 负载均衡器指标
+requests_per_server = Counter('requests_per_server', '请求数', ['server'])
+failed_health_checks = Counter('failed_health_checks', '失败检查次数', ['server'])
+```
+
+面板展示：
+
+- 每台服务器的请求速率
+- 每台服务器的响应时间
+- 每台服务器的 CPU / 内存
+- 健康检查状态
+- 自动扩缩容事件
+
+## 第 9 部分：常见错误
+
+**错误 1：没有健康检查**
+
+- 服务器会挂。
+- 没有健康检查，死掉的服务器仍会继续收到流量。
+- 一定要实现完善的健康检查。
+
+**错误 2：硬件异构却使用轮询**
+
+- 服务器 A：16 核
+- 服务器 B：4 核
+- 轮询分发等量流量。
+- 服务器 B 被压垮。
+- 改用加权轮询或最短响应时间。
+
+**错误 3：不需要时还启用会话保持**
+
+- IP 哈希会造成分布不均。
+- 除非绝对必要，否则避免使用。
+- 更好的做法：把会话存到 Redis。
+- 这样任何服务器都能处理任何请求。
+
+**错误 4：没有优雅关闭**
+
+- 直接杀掉服务器会丢失处理中的请求。
+- 实现优雅关闭（前文已示范）。
+
+**错误 5：本地文件存储**
+
+- 把上传文件存在本地磁盘，在多服务器下会出问题。
+- 始终使用 S3 或云存储。
+
+## 结论
+
+**从一到多**
+
+- 从单台服务器起步。
+- 容量固定。
+- 单点故障。
+- 扩容昂贵。
+- 引入负载均衡。
+- 流量分散。
+- 高可用。
+- 水平扩展。
+
+**核心要点：**
+
+1. **负载均衡让扩展成为可能** → 加服务器，而不是换更大的服务器
+2. **谨慎选择算法** → 大多数场景下用最少连接或最短响应时间
+3. **健康检查必不可少** → 自动故障转移避免停机
+4. **水平扩展 &gt; 垂直扩展** → 更便宜、更可靠、近乎无限扩展
+5. **必须具备无状态架构** → 会话放 Redis，文件放 S3
+6. **自动扩缩容省钱** → 用多少付多少
+
+**实际收益：**
+
+实施负载均衡后的系统：
+
+- 容量：1,000 → 10,000+ 用户（10 倍）
+- 成本：$2,000 → $800/月（节省 60%）
+- 可用性：99% → 99.99%（提升 100 倍）
+- 部署：停机 15 分钟 → 停机 0 分钟
+
+性能更好。
+
+成本更低。
+
+可靠性更高。
+
+**下期预告：第 5 周**
+
+下周内容：
+
+- 微服务架构
+- 服务拆分模式
+- API 网关
+- 服务间通信
+
+我们会把这套带负载均衡的系统拆分成一组职责专一的服务。
+
+**系列资源：**
+
+关注 30 天系统设计系列：
+
+- 第 1 周：[API 与数据库设计](https://medium.com/@devxritesh/api-database-design-from-code-that-works-to-systems-that-scale-675c567c23d9)
+- 第 2 周：[缓存策略](https://medium.com/@devxritesh/caching-strategies-in-production-how-we-made-our-api-67x-faster-4e514e042e0f)
+- 第 3 周：[消息队列](https://medium.com/@devxritesh/message-queues-in-production-from-synchronous-hell-to-async-heaven-8c3bf084c907)
+- 第 4 周：负载均衡（本文）
+- 第 5 周：微服务（下周二）
+
+联系作者：\[@ [devXritesh](https://x.com/devXritesh) on X\]
+
+有问题？
+
+欢迎留言。
+
+**如果本文对你有帮助：**
+
+- 关注后续第 5–10 周
+- 分享给后端工程师
+- 收藏备用
+
+构建能扩展的系统。
+
+#loadbalancer #redis #backend #AWS #scaling #horizontalscale #verticalscale
+
+---
+
+**转载声明**：本文系转载，作者 Ritesh Roushan，原文来源：<a href="https://devxritesh.medium.com/load-balancing-horizontal-scaling-in-production-from-one-server-to-unlimited-scale-2f6d211a939f?sk=a4e083b6313c4b190b0ac721f170b2ae" target="_blank" rel="noopener noreferrer">原文链接</a>。中文翻译仅供学习交流，版权归原作者所有。

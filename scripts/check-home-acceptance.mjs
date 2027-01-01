@@ -260,6 +260,14 @@ const REPRINTS = [
     source:
       'https://devxritesh.medium.com/caching-strategies-in-production-how-we-made-our-api-67x-faster-4e514e042e0f?sk=603645eb6dcc7d014a6a22115c17136a',
   },
+  {
+    slug: 'load-balancing-horizontal-scaling-in-production',
+    title: '生产环境负载均衡与水平扩展：从单台服务器到无限扩展',
+    date: '2027-01-01',
+    author: 'Ritesh Roushan',
+    source:
+      'https://devxritesh.medium.com/load-balancing-horizontal-scaling-in-production-from-one-server-to-unlimited-scale-2f6d211a939f?sk=a4e083b6313c4b190b0ac721f170b2ae',
+  },
 ];
 const listHtml = htmlByFile.get(join(dist, 'blog/index.html')) ?? '';
 const rssXml = existsSync(join(dist, 'rss.xml')) ? readFileSync(join(dist, 'rss.xml'), 'utf8') : '';
@@ -340,6 +348,17 @@ check('列表页与详情页均可见「转载」标注与原文来源链接（�
     if (!rssXml.includes(reprint.source) || !rssXml.includes('转载声明')) {
       throw new Error(`RSS 未包含 ${reprint.slug} 的转载声明/原文来源链接`);
     }
+  }
+});
+
+check('第五篇转载《生产环境负载均衡与水平扩展》进入 2027 归档并排在列表首位', () => {
+  const latest = REPRINTS[2];
+  if (!new RegExp(`<section[^>]*id="y-2027"[^>]*>`).test(listHtml)) throw new Error('缺少 2027 年份归档');
+  if (!/<button\b[^>]*data-filter-tag="负载均衡"[^>]*>负载均衡<\/button>/.test(listHtml)) {
+    throw new Error('列表页标签筛选缺少「负载均衡」按钮');
+  }
+  if (!(listItems[0] ?? '').includes(`href="/gleanstep-site/blog/${latest.slug}/"`)) {
+    throw new Error(`${latest.slug} 未排在列表首位`);
   }
 });
 
